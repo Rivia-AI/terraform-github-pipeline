@@ -1,0 +1,26 @@
+name: terraform-init
+description: Install Terraform and run init in one Terraform root/module directory.
+
+inputs:
+  working-directory:
+    description: Directory to init, e.g. environments/dev or modules/resource-group.
+    required: true
+  backend:
+    description: Initialise the remote backend ("true") or skip it for validation only ("false").
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.x"
+        terraform_wrapper: false
+
+    - name: terraform init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TF_BACKEND: ${{ inputs.backend }}
+      run: terraform init -backend="${TF_BACKEND}"

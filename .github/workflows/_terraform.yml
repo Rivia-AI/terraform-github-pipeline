@@ -1,0 +1,163 @@
+# Reusable unit: plan -> (human approval) -> apply, for one environment.
+# Called by deploy.yml (apply) and destroy.yml (destroy). Not triggered directly.
+#
+# Safety properties:
+#   - The apply job runs ONLY the saved plan file from the plan job in the same run.
+#     If state changed after the plan, Terraform rejects the plan as stale and nothing is changed.
+#   - The apply job targets a GitHub environment with required reviewers, so it pauses for approval.
+#     Reviewers read the plan in this run's summary before approving.
+#   - The plan job uses a read-only Azure identity; only the approved apply job gets write credentials.
+#   - If the plan has no changes, the apply job is skipped and no approval is requested.
+#   - The plan is scanned with Checkov; findings fail the plan job, so no approval is requested.
+name: _terraform
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Target environment (dev, prod).
+        type: string
+        required: true
+      destroy:
+        description: Plan and apply a destroy instead of an apply.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}  # read-only identity
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+    defaults:
+      run:
+        working-directory: environments/${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/terraform-init
+        with:
+          working-directory: environments/${{ inputs.environment }}
+
+      - name: terraform plan
+        id: plan
+        env:
+          DESTROY_FLAG: ${{ inputs.destroy && '-destroy' || '' }}
+        run: |
+          set +e
+          # terraform.tfvars in the environment folder is loaded automatically.
+          terraform plan $DESTROY_FLAG \
+            -lock-timeout=10m \
+            -detailed-exitcode \
+            -out=tfplan
+          code=$?
+          set -e
+          # -detailed-exitcode: 0 = no changes, 1 = error, 2 = changes present
+          case "$code" in
+            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "has_changes=true"  >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+          terraform show -no-color tfplan > plan.txt
+
+      - name: Publish plan for reviewers
+        env:
+          TF_ENV: ${{ inputs.environment }}
+          ACTION: ${{ inputs.destroy && 'DESTROY' || 'apply' }}
+          HAS_CHANGES: ${{ steps.plan.outputs.has_changes }}
+        run: |
+          {
+            echo "## Terraform ${ACTION} plan: \`${TF_ENV}\`"
+            echo
+            if [ "$HAS_CHANGES" = "true" ]; then
+              echo "> [!IMPORTANT]"
+              echo "> Review this plan before approving the **${TF_ENV}** deployment. The apply job will execute exactly this plan."
+            else
+              echo "No changes. The apply job will be skipped."
+            fi
+            echo
+            echo '**Summary:** `'"$(grep -E '^(Plan:|No changes)' plan.txt | head -1)"'`'
+            echo
+            echo '<details open><summary>Full plan</summary>'
+            echo
+            echo '```'
+            head -c 900000 plan.txt
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Policy gate: a failing scan stops the run here, before an approval is requested.
+      # Skipped for destroy plans (nothing is being created).
+      - name: Export plan JSON
+        if: steps.plan.outputs.has_changes == 'true' && !inputs.destroy
+        run: terraform show -json tfplan > tfplan.json
+
+      - name: Checkov plan scan
+        if: steps.plan.outputs.has_changes == 'true' && !inputs.destroy
+        uses: ./.github/actions/checkov
+        with:
+          scan-args: >-
+            -f environments/${{ inputs.environment }}/tfplan.json
+            --framework terraform_plan
+            --repo-root-for-plan-enrichment environments/${{ inputs.environment }}
+          title: Checkov plan scan (${{ inputs.environment }})
+
+      # The plan file can contain sensitive values: keep retention short.
+      - name: Upload plan
+        if: steps.plan.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}
+          path: |
+            environments/${{ inputs.environment }}/tfplan
+            environments/${{ inputs.environment }}/plan.txt
+            environments/${{ inputs.environment }}/.terraform.lock.hcl
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+
+  apply:
+    name: ${{ inputs.destroy && 'Destroy' || 'Apply' }}
+    needs: plan
+    if: needs.plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    # Required reviewers on this GitHub environment = the approval gate.
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}  # deploy identity, only trusted for the dev/prod environments
+    defaults:
+      run:
+        working-directory: environments/${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Restores the reviewed plan + the provider lock file it was made with.
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}
+          path: environments/${{ inputs.environment }}
+
+      - uses: ./.github/actions/terraform-init
+        with:
+          working-directory: environments/${{ inputs.environment }}
+
+      - name: terraform apply (saved plan)
+        run: terraform apply -lock-timeout=10m tfplan
