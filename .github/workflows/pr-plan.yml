@@ -30,9 +30,9 @@ jobs:
     name: Validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.x"
           terraform_wrapper: false
@@ -57,7 +57,7 @@ jobs:
     name: Checkov
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Static scan of all Terraform (environments + modules) and the workflows themselves.
       - uses: ./.github/actions/checkov
@@ -80,7 +80,7 @@ jobs:
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}  # read-only identity
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/terraform-init
         with:
@@ -101,7 +101,7 @@ jobs:
 
       - name: Comment plan on PR
         if: always() && steps.plan.outputs.exitcode != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           TF_ENV: ${{ matrix.environment }}
           EXITCODE: ${{ steps.plan.outputs.exitcode }}
