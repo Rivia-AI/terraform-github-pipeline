@@ -134,7 +134,8 @@ jobs:
           if-no-files-found: error
 
   apply:
-    name: ${{ inputs.destroy && 'Destroy' || 'Apply' }}
+    # Static name: GitHub doesn't evaluate name expressions on skipped jobs.
+    name: Apply
     needs: plan
     if: needs.plan.outputs.has_changes == 'true'
     runs-on: ubuntu-latest

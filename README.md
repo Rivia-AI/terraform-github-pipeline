@@ -60,7 +60,7 @@ The PR plan shows reviewers what the code change intends. By merge time, `main` 
   - Terraform state locking.
 
 ### Approving a deployment
-1. Open the run (Actions → deploy). The job waits on **Apply** with "Waiting for review".
+1. Open the run (Actions → deploy or destroy). The `<env> / Apply` job waits with "Waiting for review".
 2. Open the run's **Summary**: the *Terraform apply plan: `<env>`* section shows the full plan.
 3. **Review deployments** → tick the environment → Approve (or Reject, which fails the run and stops later environments).
 
