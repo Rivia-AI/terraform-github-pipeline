@@ -9,6 +9,36 @@ variable "branch" {
   default     = "main"
 }
 
+variable "oidc_subject_format" {
+  description = <<-EOT
+    Format of the "sub" claim in GitHub's OIDC tokens for this repository. It must match, or Azure rejects the
+    login (AADSTS700213). Check with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+      immutable - "use_immutable_subject": true (GitHub's default for new repositories):
+                  repo:<owner>@<owner_id>/<repo>@<repo_id>:...
+      name      - older repositories: repo:<owner>/<repo>:...
+    Ignored when oidc_subject_prefix is set.
+  EOT
+  type        = string
+  default     = "immutable"
+
+  validation {
+    condition     = contains(["immutable", "name"], var.oidc_subject_format)
+    error_message = "oidc_subject_format must be \"immutable\" or \"name\"."
+  }
+}
+
+variable "oidc_subject_prefix" {
+  description = "Override the subject prefix entirely (e.g. the sub_claim_prefix returned by the API above, or for custom org templates). The suffixes :pull_request, :ref:refs/heads/<branch> and :environment:<env> are appended."
+  type        = string
+  default     = null
+}
+
+variable "github_owner_id" {
+  description = "Numeric ID of the repository owner, for the immutable subject format. Default: looked up as a GitHub organization (set it for user-owned repositories)."
+  type        = number
+  default     = null
+}
+
 variable "name_prefix" {
   description = "Short lowercase alphanumeric prefix for Azure resource names (2-10 chars), e.g. a client or project code."
   type        = string

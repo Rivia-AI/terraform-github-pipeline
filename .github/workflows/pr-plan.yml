@@ -88,6 +88,7 @@ jobs:
         with:
           working-directory: environments/${{ matrix.environment }}
           azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment]) }}
+          allow-missing-state: "true"
 
       - name: terraform plan (speculative)
         id: plan

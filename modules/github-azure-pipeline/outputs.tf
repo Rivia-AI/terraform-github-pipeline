@@ -34,6 +34,11 @@ output "local_init_commands" {
   }
 }
 
+output "oidc_subject_prefix" {
+  description = "Subject prefix the identities trust. Compare with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub (sub_claim_prefix)."
+  value       = local.oidc_subject_prefix
+}
+
 output "required_status_checks" {
   description = "Status checks required on the deploy branch."
   value       = local.required_status_checks

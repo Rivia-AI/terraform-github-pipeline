@@ -14,6 +14,24 @@ variable "branch" {
   default     = "main"
 }
 
+variable "oidc_subject_format" {
+  description = "immutable (GitHub default for new repos) or name. See modules/github-azure-pipeline/variables.tf."
+  type        = string
+  default     = "immutable"
+}
+
+variable "oidc_subject_prefix" {
+  description = "Full OIDC subject prefix override (optional)."
+  type        = string
+  default     = null
+}
+
+variable "github_owner_id" {
+  description = "Numeric owner ID; only needed for user-owned repositories with the immutable format."
+  type        = number
+  default     = null
+}
+
 variable "state_subscription_id" {
   description = "Subscription for the state storage account and the pipeline's managed identities."
   type        = string

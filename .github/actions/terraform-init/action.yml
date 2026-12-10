@@ -11,6 +11,12 @@ inputs:
       (provides the state storage account and container). Leave empty to skip the backend (validation only).
     required: false
     default: ""
+  allow-missing-state:
+    description: >-
+      For read-only speculative plans: if the environment has no state yet (before its first deploy), plan against
+      an empty local state instead of failing. The read-only identity cannot create the initial state blob.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -25,6 +31,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         AZURE_CONFIG: ${{ inputs.azure-config }}
+        ALLOW_MISSING_STATE: ${{ inputs.allow-missing-state }}
       run: |
         if [ -z "$AZURE_CONFIG" ]; then
           terraform init -backend=false
@@ -36,6 +43,18 @@ runs:
           echo "::error::No Azure settings for this environment in the AZURE_ENVIRONMENTS repository variable. Apply bootstrap/ for this repository (see README)."
           exit 1
         fi
+        set +e
         terraform init \
           -backend-config="storage_account_name=${account}" \
-          -backend-config="container_name=${container}"
+          -backend-config="container_name=${container}" 2>&1 | tee "${RUNNER_TEMP}/tf-init.log"
+        code=${PIPESTATUS[0]}
+        set -e
+        [ "$code" -eq 0 ] && exit 0
+
+        if [ "$ALLOW_MISSING_STATE" = "true" ] && grep -q "The specified blob does not exist" "${RUNNER_TEMP}/tf-init.log"; then
+          echo "::warning::No Terraform state exists yet for this environment; it is created by the first deploy. This speculative plan uses an empty state (everything shows as to be created)."
+          printf 'terraform {\n  backend "local" {}\n}\n' > zz_no_state_yet_override.tf
+          terraform init -reconfigure
+          exit 0
+        fi
+        exit "$code"

@@ -4,9 +4,27 @@ data "github_repository" "this" {
   name = var.github_repository
 }
 
+# Owner ID for the immutable OIDC subject format.
+data "github_organization" "owner" {
+  count = var.oidc_subject_prefix == null && var.oidc_subject_format == "immutable" && var.github_owner_id == null ? 1 : 0
+
+  name         = local.repo_owner
+  summary_only = true
+}
+
 locals {
   repo_full_name = data.github_repository.this.full_name
-  tenant_id      = data.azurerm_client_config.current.tenant_id
+  repo_owner     = split("/", local.repo_full_name)[0]
+  owner_id       = coalesce(var.github_owner_id, try(tonumber(data.github_organization.owner[0].id), null), -1)
+
+  # Must equal the "sub" claim prefix GitHub puts in this repository's OIDC tokens.
+  oidc_subject_prefix = coalesce(
+    var.oidc_subject_prefix,
+    var.oidc_subject_format == "immutable"
+    ? "repo:${local.repo_owner}@${local.owner_id}/${var.github_repository}@${data.github_repository.this.repo_id}"
+    : "repo:${local.repo_full_name}",
+  )
+  tenant_id = data.azurerm_client_config.current.tenant_id
 
   oidc_issuer   = "https://token.actions.githubusercontent.com"
   oidc_audience = "api://AzureADTokenExchange"
@@ -35,17 +53,17 @@ locals {
       "${env}-pr" = {
         env     = env
         kind    = "pr"
-        subject = "repo:${local.repo_full_name}:pull_request"
+        subject = "${local.oidc_subject_prefix}:pull_request"
       }
       "${env}-plan" = {
         env     = env
         kind    = "plan"
-        subject = "repo:${local.repo_full_name}:ref:refs/heads/${var.branch}"
+        subject = "${local.oidc_subject_prefix}:ref:refs/heads/${var.branch}"
       }
       "${env}-deploy" = {
         env     = env
         kind    = "deploy"
-        subject = "repo:${local.repo_full_name}:environment:${env}"
+        subject = "${local.oidc_subject_prefix}:environment:${env}"
       }
     }
   ]...)

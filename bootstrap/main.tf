@@ -3,6 +3,9 @@ module "pipeline" {
 
   github_repository                = var.github_repository
   branch                           = var.branch
+  oidc_subject_format              = var.oidc_subject_format
+  oidc_subject_prefix              = var.oidc_subject_prefix
+  github_owner_id                  = var.github_owner_id
   name_prefix                      = var.name_prefix
   location                         = var.location
   state_storage_replication_type   = var.state_storage_replication_type
