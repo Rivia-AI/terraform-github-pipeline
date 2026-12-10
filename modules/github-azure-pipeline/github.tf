@@ -46,6 +46,18 @@ resource "github_repository_environment" "this" {
     protected_branches     = false
     custom_branch_policies = true
   }
+
+  lifecycle {
+    # GitHub silently drops a reviewer team that has no access to the repository, then rejects the
+    # environment with an unhelpful 422. Fail at plan time instead.
+    precondition {
+      condition = alltrue([
+        for t in each.value.reviewer_teams :
+        contains([for r in data.github_team.reviewer[t].repositories_detailed : r.repo_id], data.github_repository.this.repo_id)
+      ])
+      error_message = "Every reviewer_teams entry of environment \"${each.key}\" must have at least read access to ${local.repo_full_name}. Grant it in the repository's Settings > Collaborators and teams, then re-apply."
+    }
+  }
 }
 
 resource "github_repository_environment_deployment_policy" "this" {
