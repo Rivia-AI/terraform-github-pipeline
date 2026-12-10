@@ -50,7 +50,7 @@ A map keyed by environment name (1-20 characters: lowercase letters, digits, `-`
 | `deploy_scope` | string | the subscription | Scope of the deploy roles, e.g. a resource group ID. |
 | `require_approval` | bool | `true` | Require a reviewer before apply/destroy. If `true`, at least one reviewer is required. |
 | `reviewer_users` | list(string) | `[]` | GitHub logins of approvers. |
-| `reviewer_teams` | list(string) | `[]` | Team slugs in the owner org. Users and teams together: at most 6. |
+| `reviewer_teams` | list(string) | `[]` | Team slugs in the owner org. Users and teams together: at most 6. Each team needs at least Read access to the repository, or the plan fails. |
 | `prevent_self_review` | bool | `true` | The person who triggered a run can't approve it. |
 | `wait_timer_minutes` | number | `0` | Delay before the deployment can proceed. |
 

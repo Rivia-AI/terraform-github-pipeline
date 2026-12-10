@@ -13,7 +13,9 @@ on:
   workflow_dispatch:
 
 # Shared with destroy.yml: only one run touches infrastructure at a time and none is ever cancelled mid-run.
-# A run waiting for approval holds the slot; newer runs queue behind it.
+# A run waiting for approval holds the slot. GitHub keeps only ONE pending run per group: a newer run
+# cancels the one already pending. Harmless between deploys (the newest run plans the latest main);
+# see docs/operations.md "Queued and cancelled runs" for deploy vs destroy.
 concurrency:
   group: terraform-infra
   cancel-in-progress: false

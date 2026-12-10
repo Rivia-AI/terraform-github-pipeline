@@ -42,7 +42,9 @@ After a merge, **Actions → deploy** runs environments in order (dev, then prod
 4. On approve, the apply job runs **that exact saved plan**.
 5. On reject, the run fails, and later environments (e.g. prod after dev) don't run.
 
-Approvals expire after 30 days. If it waits that long, re-run.
+Approvals expire after 30 days, but the saved plan artifact is only kept for **7 days**. If a run waits longer than 7 days, the apply fails when it downloads the plan, and nothing is changed: re-run.
+
+Changes to an environment's reviewers or `prevent_self_review` apply to runs that are already waiting.
 
 If nothing changed for an environment, its apply is skipped and no approval is requested.
 
@@ -57,6 +59,20 @@ Error: Saved plan is stale
 ```
 
 Nothing was changed. Re-run the workflow to get a fresh plan and approval.
+
+To retry a run that failed or went stale, use **Re-run all jobs**, or start a new **deploy**. Both make fresh plans. Don't use **Re-run failed jobs** after a stale plan: it reruns only the apply, with the same old plan.
+
+## Queued and cancelled runs
+
+Deploy and destroy share one queue (`terraform-infra`). Only one run executes at a time, and a run waiting for approval keeps its place. GitHub holds at most **one** waiting run behind it: when another run is queued, the one already waiting is **cancelled**.
+
+| Situation | Effect | Action |
+|---|---|---|
+| Several merges while a deploy waits for approval | Intermediate deploys are cancelled; the newest one runs | None: the newest run plans the latest `main`, including every merge |
+| A destroy is started while a deploy is waiting in the queue | The queued deploy is cancelled | After the destroy, run **deploy** manually if the merged change should still go out |
+| A merge happens while a destroy is waiting in the queue | The queued destroy is cancelled | Start the destroy again |
+
+A cancelled run shows as **cancelled** in the Actions tab. Nothing is applied by a cancelled run.
 
 ## Detect drift
 

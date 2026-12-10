@@ -72,18 +72,18 @@ az provider register -n Microsoft.X --subscription <id>
 
 ## Plans and applies
 
-### `Saved plan is stale`
+### `Saved plan is stale` (seen in testing)
 
-**Cause:** state changed between the plan and the apply, for example from another apply or a `terraform import`. Nothing was changed.
+**Cause:** state changed between the plan and the apply, for example from another apply, a local `terraform apply` or a `terraform import`. Nothing was changed.
 
-**Fix:** re-run **deploy** to make a fresh plan and get it approved.
+**Fix:** **Re-run all jobs**, or run **deploy** again, to make a fresh plan and get it approved. **Re-run failed jobs** won't help: it reuses the old plan.
 
 ### `Error acquiring the state lock`
 
 **Cause:** another run is applying, or an earlier run died while holding the lock.
 
 **Fix:**
-- Runs wait up to 10 minutes (`-lock-timeout=10m`).
+- Runs wait up to 10 minutes (`-lock-timeout=10m`) and then continue. In testing, a plan waited 86 seconds for a local session to release the lock, then completed normally.
 - If no run is active, unlock it locally with `terraform force-unlock <lock-id>`. You need Storage Blob Data Contributor on the container. See [Operations: recover state](operations.md#recover-state).
 
 ### Plan shows unexpected changes nobody made
@@ -99,6 +99,18 @@ az provider register -n Microsoft.X --subscription <id>
 | applied | runs |
 | no changes (apply skipped) | runs |
 | failed, cancelled or rejected | **skipped**, by design |
+
+### Apply stuck in "Queued", with no **Review deployments** button (seen in testing)
+
+**Cause:** a GitHub-side glitch. The deployment says "waiting", but GitHub never offers it for review. Seen once in seven gated runs; the next run was fine.
+
+**Fix:** cancel the run, then run **deploy** manually. Nothing is applied while it's stuck.
+
+### A deploy or destroy run shows as "cancelled"
+
+**Cause:** another run was queued behind it in `terraform-infra`. GitHub keeps only one waiting run and cancels the older one. See [Operations: queued and cancelled runs](operations.md#queued-and-cancelled-runs).
+
+**Fix:** none for a deploy if a newer deploy ran. Otherwise run it again.
 
 ### No approval was requested
 
@@ -151,6 +163,12 @@ A full `terraform destroy` removes the lock first on its own.
 - Branch protection and required reviewers need a public repo or a paid plan.
 - `gh auth token` needs the `repo` scope.
 - Deleting a repo needs `delete_repo`: `gh auth refresh -s delete_repo`.
+
+### `Resource precondition failed`: reviewer team without access, or `422 … Required reviewers must have at least one reviewer` (seen in testing)
+
+**Cause:** a team in `reviewer_teams` has no access to the repository. GitHub silently drops it from the reviewers, then rejects the environment. The module now checks this at plan time; the 422 is what older versions showed.
+
+**Fix:** give the team at least **Read** access in the repository's **Settings → Collaborators and teams**, then re-apply.
 
 ### `Storage account name already taken`
 

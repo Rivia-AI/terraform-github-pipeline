@@ -77,7 +77,7 @@ Key properties:
 - **The approved plan is the applied plan.** The apply job downloads the plan file made in the same run and applies it. If state changed in between, Terraform rejects the plan as stale and changes nothing.
 - **Every environment is planned on every merge.** A change in `modules/` can affect all environments. An environment with no changes costs nothing: its apply and approval are skipped.
 - **Order:** prod runs only after dev succeeded, or had nothing to apply. A failure, cancellation or rejection in dev stops prod.
-- **Serialisation:** deploy and destroy share the concurrency group `terraform-infra` and never cancel each other. A run waiting for approval holds the slot, and newer runs queue behind it.
+- **Serialisation:** deploy and destroy share the concurrency group `terraform-infra`, and a running run is never cancelled. A run waiting for approval holds the slot. GitHub keeps only **one** pending run per group: a newer run cancels the one already pending. Between deploys that is harmless, because the newest run plans the latest `main`. Between a deploy and a destroy, see [Operations: queued and cancelled runs](operations.md#queued-and-cancelled-runs).
 
 ### Workflows
 

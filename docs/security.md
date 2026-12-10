@@ -52,6 +52,7 @@
 - **Actions are pinned to major tags, not commit SHAs.** For stricter supply-chain requirements, pin every `uses:` to a full SHA and let Dependabot update them.
 - **The state storage account has a public endpoint,** because GitHub-hosted runners need it. Access still requires Entra ID and RBAC. For private networking, use self-hosted runners in the client's virtual network, and add a private endpoint and firewall to the state account.
 - **Approvals can be self-approved if `prevent_self_review = false`.** That setting is only meant for single-person testing.
+- **Repository admins can change the approval rules, and changes apply to runs already waiting.** In testing, turning off `prevent_self_review` let the person who triggered a waiting run approve it straight away. Keep the number of repository admins small, and keep the bootstrap as the only way rules change. A re-apply shows any manual edit as drift.
 
 ## Policy: Checkov
 

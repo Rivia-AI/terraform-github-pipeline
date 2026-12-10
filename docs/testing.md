@@ -6,6 +6,7 @@
 |---|---|
 | Formatting | `terraform fmt -check -recursive` |
 | Configuration validity | `terraform validate` in every `modules/*`, `environments/*` and `bootstrap/` |
+| Module unit tests | `terraform test` in every module with a `tests/` folder. The bootstrap module's tests use mock providers, so no cloud access is needed. They cover OIDC subjects, role scoping, GitHub settings and input validation. |
 | Policy | Checkov static scan, plus a scan of each plan |
 | Workflow syntax | `actionlint` (run locally; not in CI) |
 
@@ -14,6 +15,7 @@ Run them locally:
 ```bash
 terraform fmt -check -recursive
 for d in modules/*/ environments/*/ bootstrap/; do (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate); done
+(cd modules/github-azure-pipeline && terraform test)
 docker run --rm -v "$PWD:/repo:ro" -w /repo bridgecrew/checkov:3.4.14 -d . --config-file .checkov.yaml
 actionlint
 ```
@@ -67,6 +69,24 @@ This is a live test of the whole pipeline in a throwaway repository, torn down a
 | 10 | Destroy | **destroy** dev, then prod, approve | Destroy plan lists only the expected resources; resources gone |
 | 11 | Bootstrap teardown | `terraform destroy -var-file=test.tfvars` | All resources destroyed; lock removed first; no orphaned role assignments |
 
+#### Extended cases
+
+Run these before cases 10 and 11. They need client-like settings at first: in `test.tfvars`, give prod a team reviewer (`reviewer_teams = ["<team you're in>"]`), leave `prevent_self_review` at its default (`true`) for prod, and leave out `branch_protection`. Relax each setting only where the steps say so. Cases 20 and 21 need Storage Blob Data Contributor for yourself on the state resource group: grant it at the resource-group scope (the account's delete lock would block removing an assignment on the account), and remove it afterwards.
+
+| # | Test | Steps | Expected |
+|---|---|---|---|
+| 12 | Module unit tests in CI | PR that touches `modules/` | `Validate` runs `terraform test`; all pass |
+| 13 | Docs-only PR | PR changing only `docs/` | All required checks run and pass; merge allowed; no deploy starts |
+| 14 | Checkov gate | PR adding a valid but insecure resource, e.g. a storage account with defaults | `Checkov` fails, `Plan` is skipped, merge refused |
+| 15 | PR approval enforced | With 1 required approval: approve your own PR; merge; merge with `--admin` | All three refused. Then set `branch_protection = { required_approving_review_count = 0 }` and re-apply |
+| 16 | Self-review blocked | Merge a change; at prod's gate, approve it yourself | Refused (`current_user_can_approve: false`, API returns 422) |
+| 17 | Team reviewer needs access | Remove the team's access to the repository; plan the bootstrap | `Resource precondition failed` naming the team rule. Restore the access |
+| 18 | Apply failure stops prod | PR with a dev change Terraform accepts but Azure rejects (tag name `bad<name`), plus a prod change | PR checks pass; dev apply fails; prod skipped; state lock released; resource unchanged |
+| 19 | Recovery | PR reverting the dev change | dev: no changes, no approval; prod runs |
+| 20 | Stale plan | While prod waits for approval, change prod's state locally (`terraform apply -var 'tags={x="y"}'`); then approve | `Saved plan is stale`; nothing changed |
+| 21 | Lock wait and re-run | Hold prod's lock locally (`sleep 150 \| terraform apply` sits at the prompt); then **Re-run all jobs** on the stale run | Plan waits at "Acquiring state lock", continues when released; apply uses the **new** plan and corrects the local drift |
+| 22 | Queue behaviour | Start **destroy** dev (it waits), then **deploy** twice | First deploy cancelled by the second; reject the destroy; second deploy runs |
+
 ### Teardown
 
 ```bash
@@ -108,3 +128,45 @@ az role assignment list --subscription <id> --query "[?principalName==''] | leng
 | 11 | ✅ | 36 destroyed; lock removed first (about 2 minutes); no orphaned role assignments in either subscription; GitHub environments, variable and branch protection removed |
 
 All three bugs were fixed in commits `5cfe617` and `9243111`.
+
+### 2026-12-10, round 2: extended cases
+
+**Setup:** the same repository and subscriptions, starting from client-like settings:
+- prod approved by the `developers` team, with `prevent_self_review = true`;
+- 1 required PR approval.
+
+| # | Result | Notes |
+|---|---|---|
+| setup | ❌ → ✅ | **Bug found:** the bootstrap failed with `422 Required reviewers must have at least one reviewer`. GitHub silently drops a reviewer team without repository access. Fixed with a plan-time precondition (case 17) in `f5de35b`. |
+| 12 | ✅ | 12 unit tests passed in CI. A deliberate regression (PR identity given write access to state) was caught locally. |
+| 13 | ✅ | Plans ran (empty-state fallback); merged; no deploy run |
+| 14 | ✅ | 11 Checkov findings; merge refused. First attempt used `min_tls_version = "TLS1_0"`, which `terraform validate` already rejects in azurerm v5 |
+| 15 | ✅ | "Can not approve your own pull request"; "At least 1 approving review is required" even with `--admin` |
+| 16 | ✅ | 422 "No pending deployment requests to approve". **Observed:** after the bootstrap set prod's `prevent_self_review = false`, the same waiting run became approvable at once |
+| 17 | ✅ | |
+| 18 | ✅ | `InvalidTagNameCharacters` at apply; `prod` skipped; "Releasing state lock" logged; tags unchanged |
+| 19 | ✅ | dev apply skipped. **Observed:** the first recovery run hung with prod's apply "Queued" and no approval possible (GitHub side). Cancelled it and ran **deploy** manually, which then worked |
+| 20 | ✅ | `Error: Saved plan is stale`; resource group unchanged |
+| 21 | ✅ | Plan waited 86 s for the lock; attempt 2 uploaded its artifact without conflict; apply used the fresh plan |
+| 22 | ✅ | **Doc error found:** runs don't all queue: GitHub cancelled the pending deploy when the next was queued. Corrected the docs and workflow comment |
+| 10 | ✅ | Both destroys: `1 to destroy`, the expected resource group only |
+| 11 | ✅ | 36 destroyed; no resource groups or orphaned role assignments left in either subscription; no GitHub environments, variables or branch protection left |
+
+**Known cosmetic issue:** when `Validate` or `Checkov` fails, the skipped plan job appears as `Plan (${{ matrix.environment }})`. GitHub doesn't evaluate names of skipped matrix jobs. It has no effect on gating: the required `Plan (<env>)` checks never report, so the merge stays blocked.
+
+## Not yet covered
+
+These have not been tested live. Do them, or accept the risk, before relying on the pipeline for a client.
+
+| Gap | Why it matters | How to close it |
+|---|---|---|
+| A second person approving | Only the refusals were tested (self-approval of PRs and deployments). A different reviewer approving a PR and a prod deployment wasn't. | Repeat cases 15 and 16 with a colleague as reviewer |
+| Private repository on GitHub Team or Enterprise | All tests ran in a public repository on GitHub Free. Plan artifacts and logs of a public repository are public. | First run in the client's organization; treat it as case 4 to 7 again |
+| Real workloads | Only resource groups were deployed. Resource provider registration, role assignments (need User Access Administrator), Azure Policy denies, and network restrictions weren't exercised. A client policy that denies public network access would also block the state account. | Deploy the client's first real module to dev with these in mind; check Azure Policy assignments before bootstrapping |
+| Adding or removing an environment | The documented steps, including turning off the delete lock, were not run. | Add and remove a `test` environment in a throwaway repository |
+| Provider and Terraform upgrades | Lock file updates through a PR not exercised. | Next provider release |
+| Name-based OIDC subjects, custom `deploy_scope` and roles, audit logs | Covered by unit tests only, not live. | Live test if a client needs them |
+| Approval after the 7-day artifact retention | Expected to fail safely at the download step. | Documented; not worth waiting 7 days to test |
+| **Re-run failed jobs** after a stale plan | Expected to fail again with the same stale plan. | Documented as "don't"; low risk |
+| Pull requests from forks | Fork PRs get no OIDC token, so `Plan` fails. Expected for an internal infrastructure repository. | Don't accept fork PRs |
+
