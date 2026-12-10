@@ -30,8 +30,9 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   ARM_USE_OIDC: "true"
-  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  # Per-environment Azure settings, written by bootstrap/ into the AZURE_ENVIRONMENTS repository variable.
+  ARM_TENANT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment].tenant_id }}
+  ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment].subscription_id }}
 
 jobs:
   plan:
@@ -41,7 +42,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}  # read-only identity
+      ARM_CLIENT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment].plan_client_id }}  # Reader + state; trusted for the deploy branch only
     outputs:
       has_changes: ${{ steps.plan.outputs.has_changes }}
     defaults:
@@ -53,6 +54,7 @@ jobs:
       - uses: ./.github/actions/terraform-init
         with:
           working-directory: environments/${{ inputs.environment }}
+          azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment]) }}
 
       - name: terraform plan
         id: plan
@@ -142,7 +144,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}  # deploy identity, only trusted for the dev/prod environments
+      ARM_CLIENT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment].deploy_client_id }}  # write access; trusted only inside the approved environment
     defaults:
       run:
         working-directory: environments/${{ inputs.environment }}
@@ -158,6 +160,7 @@ jobs:
       - uses: ./.github/actions/terraform-init
         with:
           working-directory: environments/${{ inputs.environment }}
+          azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[inputs.environment]) }}
 
       - name: terraform apply (saved plan)
         run: terraform apply -lock-timeout=10m tfplan

@@ -8,6 +8,7 @@ on:
     paths:
       - "environments/**"
       - "modules/**"
+      - "bootstrap/**"
       - ".github/workflows/**"
       - ".github/actions/**"
 
@@ -22,8 +23,6 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   ARM_USE_OIDC: "true"
-  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
   validate:
@@ -43,7 +42,7 @@ jobs:
       - name: terraform validate (every module and environment)
         run: |
           failed=0
-          for dir in modules/*/ environments/*/; do
+          for dir in modules/*/ environments/*/ bootstrap/; do
             echo "::group::validate ${dir}"
             if ! (cd "$dir" && terraform init -backend=false -input=false >/dev/null && terraform validate); then
               echo "::error::terraform validate failed in ${dir}"
@@ -78,13 +77,17 @@ jobs:
       matrix:
         environment: [dev, prod]
     env:
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}  # read-only identity
+      # Per-environment Azure settings from the AZURE_ENVIRONMENTS repository variable (written by bootstrap/).
+      ARM_TENANT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].tenant_id }}
+      ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].subscription_id }}
+      ARM_CLIENT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].pr_client_id }}  # Reader + read-only state; trusted for pull requests
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/terraform-init
         with:
           working-directory: environments/${{ matrix.environment }}
+          azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment]) }}
 
       - name: terraform plan (speculative)
         id: plan

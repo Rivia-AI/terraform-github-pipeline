@@ -3,12 +3,14 @@ description: Install Terraform and run init in one Terraform root/module directo
 
 inputs:
   working-directory:
-    description: Directory to init, e.g. environments/dev or modules/resource-group.
+    description: Directory to init, e.g. environments/dev.
     required: true
-  backend:
-    description: Initialise the remote backend ("true") or skip it for validation only ("false").
+  azure-config:
+    description: >-
+      This environment's entry from the AZURE_ENVIRONMENTS repository variable, as JSON
+      (provides the state storage account and container). Leave empty to skip the backend (validation only).
     required: false
-    default: "true"
+    default: ""
 
 runs:
   using: composite
@@ -22,5 +24,18 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        TF_BACKEND: ${{ inputs.backend }}
-      run: terraform init -backend="${TF_BACKEND}"
+        AZURE_CONFIG: ${{ inputs.azure-config }}
+      run: |
+        if [ -z "$AZURE_CONFIG" ]; then
+          terraform init -backend=false
+          exit 0
+        fi
+        account="$(jq -r '.state_storage_account // empty' <<< "$AZURE_CONFIG")"
+        container="$(jq -r '.state_container // empty' <<< "$AZURE_CONFIG")"
+        if [ -z "$account" ] || [ -z "$container" ] || [ -z "${ARM_CLIENT_ID:-}" ]; then
+          echo "::error::No Azure settings for this environment in the AZURE_ENVIRONMENTS repository variable. Apply bootstrap/ for this repository (see README)."
+          exit 1
+        fi
+        terraform init \
+          -backend-config="storage_account_name=${account}" \
+          -backend-config="container_name=${container}"
