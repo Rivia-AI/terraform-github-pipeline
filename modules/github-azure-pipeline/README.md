@@ -64,7 +64,7 @@ module "pipeline" {
 }
 ```
 
-See `bootstrap/` for the ready-made root and `variables.tf` for every input.
+See `bootstrap/` for the ready-made root, and the [bootstrap module reference](../../docs/bootstrap-module-reference.md) for every input and output.
 
 ## Requirements
 - **Azure:** the caller needs Owner, or Contributor + User Access Administrator, on the state subscription and on every environment subscription (or `deploy_scope`).

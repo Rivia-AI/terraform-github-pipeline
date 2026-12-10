@@ -3,14 +3,10 @@
 name: pr-plan
 
 on:
+  # No paths filter: Validate, Checkov and Plan (<env>) are required checks, so they must report on every PR
+  # (a filtered-out PR would wait forever for them and could not be merged, even by admins).
   pull_request:
     branches: [main]
-    paths:
-      - "environments/**"
-      - "modules/**"
-      - "bootstrap/**"
-      - ".github/workflows/**"
-      - ".github/actions/**"
 
 concurrency:
   group: pr-plan-${{ github.event.pull_request.number }}
