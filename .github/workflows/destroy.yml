@@ -1,0 +1,53 @@
+# Manual destroy of one environment. Guarded by:
+#   1. Must be dispatched from main.
+#   2. Must type the environment name to confirm.
+#   3. A destroy plan is generated and published to the run summary.
+#   4. The destroy only runs after approval on the environment's required reviewers.
+name: destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to DESTROY
+        type: choice
+        options: [dev, prod]
+        required: true
+      confirm:
+        description: Type the environment name again to confirm
+        type: string
+        required: true
+
+concurrency:
+  group: terraform-infra
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check branch and confirmation
+        env:
+          TARGET: ${{ inputs.environment }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Destroy must be run from main (got ${GITHUB_REF})."; exit 1
+          fi
+          if [ "$CONFIRM" != "$TARGET" ]; then
+            echo "::error::Confirmation '${CONFIRM}' does not match environment '${TARGET}'."; exit 1
+          fi
+          echo "Destroy of '${TARGET}' requested by ${GITHUB_ACTOR}. A destroy plan will be produced and requires approval." >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: ${{ inputs.environment }}
+    needs: guard
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: ${{ inputs.environment }}
+      destroy: true

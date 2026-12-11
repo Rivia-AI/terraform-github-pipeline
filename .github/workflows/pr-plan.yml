@@ -1,0 +1,181 @@
+# Speculative plan on pull requests: for code review only. Nothing is applied and no plan is saved.
+# After merge, deploy.yml re-plans against current state and that plan is what gets approved/applied.
+name: pr-plan
+
+on:
+  # No paths filter: Validate, Checkov and Plan (<env>) are required checks, so they must report on every PR
+  # (a filtered-out PR would wait forever for them and could not be merged, even by admins).
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: pr-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  ARM_USE_OIDC: "true"
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.x"
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform validate (every module and environment)
+        run: |
+          failed=0
+          for dir in modules/*/ environments/*/ bootstrap/; do
+            echo "::group::validate ${dir}"
+            if ! (cd "$dir" && terraform init -backend=false -input=false >/dev/null && terraform validate); then
+              echo "::error::terraform validate failed in ${dir}"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      # Unit tests with mock providers (no cloud access). Any module with a tests/ folder is tested.
+      - name: terraform test (modules with tests)
+        run: |
+          failed=0
+          for dir in modules/*/; do
+            [ -d "${dir}tests" ] || continue
+            echo "::group::test ${dir}"
+            if ! (cd "$dir" && terraform test); then
+              echo "::error::terraform test failed in ${dir}"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+  checkov:
+    name: Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Static scan of all Terraform (environments + modules) and the workflows themselves.
+      - uses: ./.github/actions/checkov
+        with:
+          scan-args: -d .
+          title: Checkov static scan
+
+  plan:
+    name: Plan (${{ matrix.environment }})
+    needs: [validate, checkov]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    env:
+      # Per-environment Azure settings from the AZURE_ENVIRONMENTS repository variable (written by bootstrap/).
+      ARM_TENANT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].tenant_id }}
+      ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].subscription_id }}
+      ARM_CLIENT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].pr_client_id }}  # Reader + read-only state; trusted for pull requests
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/terraform-init
+        with:
+          working-directory: environments/${{ matrix.environment }}
+          azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment]) }}
+          allow-missing-state: "true"
+
+      - name: terraform plan (speculative)
+        id: plan
+        working-directory: environments/${{ matrix.environment }}
+        run: |
+          set +e
+          # -lock=false: read-only speculative plan, never blocks a real deploy holding the state lock.
+          terraform plan -lock=false -detailed-exitcode -no-color -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          cat plan.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          { echo '```'; head -c 900000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment plan on PR
+        if: always() && steps.plan.outputs.exitcode != ''
+        uses: actions/github-script@v9
+        env:
+          TF_ENV: ${{ matrix.environment }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const env = process.env.TF_ENV;
+            const code = process.env.EXITCODE;
+            const marker = `<!-- terraform-plan-${env} -->`;
+            const status = { '0': '✅ no changes', '2': '📝 changes', '1': '❌ plan failed' }[code] ?? `exit ${code}`;
+            let plan = fs.readFileSync(`environments/${env}/plan.txt`, 'utf8');
+            const summary = (plan.match(/^(Plan:.*|No changes\..*)$/m) || [''])[0];
+            const max = 60000;
+            if (plan.length > max) {
+              plan = plan.slice(-max);
+              plan = '... truncated (showing end), see the workflow run summary for the full plan ...\n' + plan;
+            }
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `### Terraform speculative plan: \`${env}\` (${status})`,
+              summary ? `\`${summary}\`` : '',
+              '',
+              '<details><summary>Show plan</summary>',
+              '',
+              '```terraform',
+              plan,
+              '```',
+              '',
+              '</details>',
+              '',
+              `Commit ${context.payload.pull_request.head.sha.slice(0, 7)} · [workflow run](${runUrl})`,
+              '',
+              '_Speculative only. After merge, a fresh plan is generated and must be approved before it is applied._',
+            ].join('\n');
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const existing = comments.find(c => c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+      - name: Fail if plan errored
+        if: steps.plan.outputs.exitcode == '1'
+        run: exit 1
+
+      # Scan the plan: sees resolved values (tfvars, module inputs) the static scan cannot.
+      - name: Export plan JSON
+        working-directory: environments/${{ matrix.environment }}
+        run: terraform show -json tfplan > tfplan.json
+
+      - uses: ./.github/actions/checkov
+        with:
+          scan-args: >-
+            -f environments/${{ matrix.environment }}/tfplan.json
+            --framework terraform_plan
+            --repo-root-for-plan-enrichment environments/${{ matrix.environment }}
+          title: Checkov plan scan (${{ matrix.environment }})

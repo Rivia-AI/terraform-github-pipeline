@@ -1,0 +1,258 @@
+# Unit tests for the bootstrap module. Mock providers: no Azure or GitHub access needed.
+# Run: cd modules/github-azure-pipeline && terraform init && terraform test
+
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id       = "00000000-0000-0000-0000-0000000000aa"
+      subscription_id = "00000000-0000-0000-0000-0000000000bb"
+    }
+  }
+}
+
+mock_provider "github" {
+  mock_data "github_repository" {
+    defaults = {
+      full_name = "acme/infra"
+      repo_id   = 222
+      node_id   = "R_node"
+    }
+  }
+  mock_data "github_organization" {
+    defaults = {
+      id = "111"
+    }
+  }
+  mock_data "github_user" {
+    defaults = {
+      id = "333"
+    }
+  }
+  mock_data "github_team" {
+    defaults = {
+      id                    = "444"
+      repositories_detailed = [{ repo_id = 222, repo_name = "infra", role_name = "read" }]
+    }
+  }
+}
+
+variables {
+  github_repository = "infra"
+  name_prefix       = "acme"
+  location          = "eastus2"
+  environments = {
+    dev  = { subscription_id = "11111111-1111-1111-1111-111111111111", reviewer_users = ["alice"] }
+    prod = { subscription_id = "22222222-2222-2222-2222-222222222222", reviewer_teams = ["approvers"] }
+  }
+}
+
+run "immutable_subjects_by_default" {
+  command = plan
+
+  assert {
+    condition     = output.oidc_subject_prefix == "repo:acme@111/infra@222"
+    error_message = "Default subject prefix must be the immutable format."
+  }
+  assert {
+    condition     = length(azurerm_federated_identity_credential.this) == 6
+    error_message = "Expected three identities per environment."
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.this["dev-pr"].subject == "repo:acme@111/infra@222:pull_request"
+    error_message = "PR identity must trust pull_request tokens only."
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.this["dev-plan"].subject == "repo:acme@111/infra@222:ref:refs/heads/main"
+    error_message = "Plan identity must trust the deploy branch only."
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.this["prod-deploy"].subject == "repo:acme@111/infra@222:environment:prod"
+    error_message = "Deploy identity must trust its GitHub environment only."
+  }
+}
+
+run "name_subject_format" {
+  command = plan
+  variables {
+    oidc_subject_format = "name"
+    branch              = "release"
+  }
+
+  assert {
+    condition     = output.oidc_subject_prefix == "repo:acme/infra"
+    error_message = "Name format must be repo:<owner>/<repo>."
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.this["dev-plan"].subject == "repo:acme/infra:ref:refs/heads/release"
+    error_message = "Plan identity must follow var.branch."
+  }
+  assert {
+    condition     = length(data.github_organization.owner) == 0
+    error_message = "The owner lookup is only needed for the immutable format."
+  }
+}
+
+run "owner_id_and_prefix_overrides" {
+  command = plan
+  variables {
+    github_owner_id = 999
+  }
+
+  assert {
+    condition     = output.oidc_subject_prefix == "repo:acme@999/infra@222"
+    error_message = "github_owner_id must be used when given."
+  }
+  assert {
+    condition     = length(data.github_organization.owner) == 0
+    error_message = "No owner lookup when github_owner_id is given (user-owned repositories)."
+  }
+}
+
+run "prefix_override_wins" {
+  command = plan
+  variables {
+    oidc_subject_prefix = "repo:custom/claim"
+  }
+
+  assert {
+    condition     = azurerm_federated_identity_credential.this["dev-deploy"].subject == "repo:custom/claim:environment:dev"
+    error_message = "oidc_subject_prefix must override the computed prefix."
+  }
+}
+
+run "least_privilege_roles" {
+  command = plan
+  variables {
+    environments = {
+      dev = {
+        subscription_id              = "11111111-1111-1111-1111-111111111111"
+        reviewer_users               = ["alice"]
+        deploy_role_definition_names = ["Contributor", "User Access Administrator"]
+        deploy_scope                 = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-app"
+      }
+    }
+  }
+
+  assert {
+    condition = toset(keys(azurerm_role_assignment.this)) == toset([
+      "dev-pr/Reader", "dev-plan/Reader",
+      "dev-deploy/Contributor", "dev-deploy/User Access Administrator",
+      "dev-pr/state", "dev-plan/state", "dev-deploy/state",
+    ])
+    error_message = "Unexpected set of role assignments."
+  }
+  assert {
+    condition     = azurerm_role_assignment.this["dev-pr/state"].role_definition_name == "Storage Blob Data Reader"
+    error_message = "The PR identity must only read state."
+  }
+  assert {
+    condition     = azurerm_role_assignment.this["dev-plan/state"].role_definition_name == "Storage Blob Data Contributor"
+    error_message = "The plan identity needs write access to state for locking."
+  }
+  assert {
+    condition     = azurerm_role_assignment.this["dev-pr/Reader"].scope == "/subscriptions/11111111-1111-1111-1111-111111111111"
+    error_message = "Reader must be on the environment's own subscription."
+  }
+  assert {
+    condition     = azurerm_role_assignment.this["dev-deploy/Contributor"].scope == "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-app"
+    error_message = "Deploy roles must use deploy_scope."
+  }
+}
+
+run "github_settings" {
+  command = plan
+
+  assert {
+    condition     = output.required_status_checks == ["Validate", "Checkov", "Plan (dev)", "Plan (prod)"]
+    error_message = "Required checks must match the job names in pr-plan.yml."
+  }
+  assert {
+    condition     = github_repository_environment.this["prod"].prevent_self_review == true
+    error_message = "Self-review must be blocked by default."
+  }
+  assert {
+    condition     = github_repository_environment.this["prod"].reviewers[0].teams == toset([444])
+    error_message = "Team reviewers must be resolved to team IDs."
+  }
+  assert {
+    condition     = github_repository_environment.this["dev"].reviewers[0].users == toset([333])
+    error_message = "User reviewers must be resolved to user IDs."
+  }
+  assert {
+    condition     = github_repository_environment_deployment_policy.this["dev"].branch_pattern == "main"
+    error_message = "Environments must only accept deployments from the deploy branch."
+  }
+  assert {
+    condition     = github_branch_protection.this[0].enforce_admins == true
+    error_message = "Branch protection must apply to admins by default."
+  }
+  assert {
+    condition     = length(azurerm_management_lock.state) == 1
+    error_message = "State storage must be locked by default."
+  }
+}
+
+run "no_approval_environment" {
+  command = plan
+  variables {
+    environments = {
+      sandbox = { subscription_id = "11111111-1111-1111-1111-111111111111", require_approval = false }
+    }
+  }
+
+  assert {
+    condition     = length(github_repository_environment.this["sandbox"].reviewers) == 0
+    error_message = "require_approval = false must not add reviewers."
+  }
+}
+
+run "rejects_reviewer_team_without_repo_access" {
+  command = plan
+
+  override_data {
+    target = data.github_team.reviewer["approvers"]
+    values = {
+      id                    = "444"
+      repositories_detailed = [{ repo_id = 999, repo_name = "other", role_name = "write" }]
+    }
+  }
+  expect_failures = [github_repository_environment.this["prod"]]
+}
+
+run "rejects_environment_without_reviewers" {
+  command = plan
+  variables {
+    environments = {
+      dev = { subscription_id = "11111111-1111-1111-1111-111111111111" }
+    }
+  }
+  expect_failures = [var.environments]
+}
+
+run "rejects_too_many_reviewers" {
+  command = plan
+  variables {
+    environments = {
+      dev = { subscription_id = "11111111-1111-1111-1111-111111111111", reviewer_users = ["a", "b", "c", "d"], reviewer_teams = ["e", "f", "g"] }
+    }
+  }
+  expect_failures = [var.environments]
+}
+
+run "rejects_bad_subscription_id" {
+  command = plan
+  variables {
+    environments = {
+      dev = { subscription_id = "not-a-guid", reviewer_users = ["alice"] }
+    }
+  }
+  expect_failures = [var.environments]
+}
+
+run "rejects_bad_name_prefix" {
+  command = plan
+  variables {
+    name_prefix = "Bad_Prefix"
+  }
+  expect_failures = [var.name_prefix]
+}

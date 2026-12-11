@@ -1,0 +1,36 @@
+name: checkov
+description: Run Checkov (pinned image) with the repo's .checkov.yaml; report to the log and job summary. Fails on findings.
+
+inputs:
+  scan-args:
+    description: Checkov target arguments, relative to the repo root (e.g. "-d ." or "-f environments/dev/tfplan.json --framework terraform_plan").
+    required: true
+  title:
+    description: Heading for the job summary section.
+    required: false
+    default: Checkov
+
+runs:
+  using: composite
+  steps:
+    - name: checkov
+      shell: bash
+      env:
+        CHECKOV_IMAGE: bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511
+        CHECKOV_ARGS: ${{ inputs.scan-args }}
+        TITLE: ${{ inputs.title }}
+      run: |
+        set +e
+        # shellcheck disable=SC2086 # CHECKOV_ARGS is intentionally word-split
+        docker run --rm -v "${GITHUB_WORKSPACE}:/repo:ro" -w /repo "$CHECKOV_IMAGE" \
+          --config-file .checkov.yaml $CHECKOV_ARGS -o github_failed_only > "${RUNNER_TEMP}/checkov.md"
+        code=$?
+        set -e
+        cat "${RUNNER_TEMP}/checkov.md"
+        {
+          echo "## ${TITLE}"
+          if [ "$code" -eq 0 ]; then echo "✅ No failed checks."; else echo "❌ Failed checks: fix them, or add an inline \`#checkov:skip=<ID>:<reason>\`."; fi
+          echo
+          cat "${RUNNER_TEMP}/checkov.md"
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$code"

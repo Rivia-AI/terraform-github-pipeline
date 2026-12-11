@@ -1,0 +1,52 @@
+# On merge to main: for each environment in order, plan -> approval -> apply.
+# Every environment is planned on every merge: a module change affects all of them, and an
+# environment whose plan has no changes skips its apply (and its approval) automatically.
+# Can also be run manually (e.g. to correct drift) from main.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "environments/**"
+      - "modules/**"
+  workflow_dispatch:
+
+# Shared with destroy.yml: only one run touches infrastructure at a time and none is ever cancelled mid-run.
+# A run waiting for approval holds the slot. GitHub keeps only ONE pending run per group: a newer run
+# cancels the one already pending. Harmless between deploys (the newest run plans the latest main);
+# see docs/operations.md "Queued and cancelled runs" for deploy vs destroy.
+concurrency:
+  group: terraform-infra
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only deploy from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Deployments must run from main (got ${GITHUB_REF})."
+          exit 1
+
+  dev:
+    name: dev
+    needs: guard
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: dev
+
+  prod:
+    name: prod
+    needs: dev
+    # Run even when dev had nothing to apply, but never after a dev failure/cancel/rejection.
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: prod
