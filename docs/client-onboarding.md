@@ -14,7 +14,7 @@ How to stand the pipeline up in a client's GitHub organisation and Azure subscri
 | Region | `location` | For state storage and identities. Pick a region that supports ZRS, or set `state_storage_replication_type`. |
 | Name prefix | `name_prefix` | 2-10 lowercase letters or digits, e.g. a client code. Used in Azure resource names. |
 | Approvers per environment | `reviewer_users`, `reviewer_teams` | Up to 6 per environment. Prefer a team; a reviewer team needs at least **Read** access to the repository (the bootstrap checks). With `prevent_self_review = true` (the default), use at least two people, or nobody can approve runs they triggered themselves. |
-| Deploy permissions | `deploy_role_definition_names`, `deploy_scope` | Default: Contributor on the whole subscription. Add `User Access Administrator` (or `Role Based Access Control Administrator`) if the Terraform will create role assignments. Narrow the scope to a resource group if the client wants to. |
+| Deploy permissions | `deploy_role_definition_names`, `deploy_scope` | Default: Contributor on the whole subscription. Add `Role Based Access Control Administrator` (tested) or `User Access Administrator` if the Terraform will create role assignments; without it the apply partly fails. Narrow the scope to a resource group if the client wants to. |
 | PR approvals and signed commits | `branch_protection` | Default: 1 approval, signed commits not required. |
 | Audit logs for state access | `state_log_analytics_workspace_id` | Optional: an existing Log Analytics workspace ID. |
 
@@ -22,6 +22,7 @@ How to stand the pipeline up in a client's GitHub organisation and Azure subscri
 
 - **Azure:** Owner (or Contributor + User Access Administrator) on the state subscription **and** on every environment subscription. You don't need Entra ID (Azure AD) admin rights: the identities are managed identities, not app registrations.
 - **GitHub:** admin on the new repository.
+- **Resource providers:** register the ones the workload needs (`az provider register -n Microsoft.X --wait`) in every environment subscription before the first deploy. azurerm v5 doesn't, and the pipeline can't; a missing one partly fails the apply.
 - **GitHub plan:** required reviewers on environments and branch protection need a **public** repository, or GitHub **Team/Enterprise** for private ones. Confirm the client's plan before starting. Without them, the approval gate does nothing.
 
 ### Tools

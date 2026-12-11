@@ -152,6 +152,22 @@ All three bugs were fixed in commits `5cfe617` and `9243111`.
 | 10 | ✅ | Both destroys: `1 to destroy`, the expected resource group only |
 | 11 | ✅ | 36 destroyed; no resource groups or orphaned role assignments left in either subscription; no GitHub environments, variables or branch protection left |
 
+### 2026-12-11, round 3: a realistic workload
+
+A test module through the full pipeline, in dev (Development) and prod (Staging). It contained a Log Analytics workspace, a virtual network with a subnet and network security group, a Key Vault (RBAC mode), and a storage account with shared keys and local users disabled. It also had a managed identity with Storage Blob Data Reader on the storage account. Bootstrap defaults were used, so the deploy role was Contributor only. Staging had only `Microsoft.KeyVault` registered.
+
+| Step | Result | Notes |
+|---|---|---|
+| PR checks | ❌ → ✅ | Static Checkov passed, but the **plan scan** found `CKV_AZURE_244`: local users are enabled by default, which only shows in the plan. Fixed in the workload (`local_user_enabled = false`). Skip comments inside the module were honoured by the plan scan. |
+| dev apply | ❌ partial | 10 of 11 created; the role assignment failed with `AuthorizationFailed` (Contributor can't assign roles) |
+| Fix and re-run | ✅ | Bootstrap: deploy roles `Contributor` + `Role Based Access Control Administrator`. New dev plan: `1 to add`, the role assignment only |
+| prod apply | ❌ partial | Resource group and Key Vault created; five resources failed with `MissingSubscriptionRegistration` |
+| Fix and re-run | ✅ | Registered the four providers; dev skipped (no changes); prod plan created the 8 missing resources |
+| Verify | ✅ | Every resource in the right subscription; storage: shared keys off, local users off, TLS 1.2, no public blobs; role assignments in place |
+| No-change run | ✅ | Both applies skipped: no perpetual diffs. The read-only plan identity can refresh storage accounts with shared keys disabled, so no extra provider settings are needed |
+| Destroy | ✅ | Both environments removed; Key Vaults purged, none left soft-deleted |
+| Teardown | ✅ | Bootstrap: 38 destroyed. Azure had created `NetworkWatcherRG` itself; deleted it and unregistered the providers to restore Staging. No orphaned role assignments |
+
 **Known cosmetic issue:** when `Validate` or `Checkov` fails, the skipped plan job appears as `Plan (${{ matrix.environment }})`. GitHub doesn't evaluate names of skipped matrix jobs. It has no effect on gating: the required `Plan (<env>)` checks never report, so the merge stays blocked.
 
 ## Not yet covered
@@ -162,7 +178,7 @@ These have not been tested live. Do them, or accept the risk, before relying on 
 |---|---|---|
 | A second person approving | Only the refusals were tested (self-approval of PRs and deployments). A different reviewer approving a PR and a prod deployment wasn't. | Repeat cases 15 and 16 with a colleague as reviewer |
 | Private repository on GitHub Team or Enterprise | All tests ran in a public repository on GitHub Free. Plan artifacts and logs of a public repository are public. | First run in the client's organization; treat it as case 4 to 7 again |
-| Real workloads | Only resource groups were deployed. Resource provider registration, role assignments (need User Access Administrator), Azure Policy denies, and network restrictions weren't exercised. A client policy that denies public network access would also block the state account. | Deploy the client's first real module to dev with these in mind; check Azure Policy assignments before bootstrapping |
+| Azure Policy and network restrictions | Round 3 deployed a realistic workload, but into subscriptions without deny policies. A client policy that denies public network access would block the state account and resources like the test workload's. | Check the client's Azure Policy assignments before bootstrapping |
 | Adding or removing an environment | The documented steps, including turning off the delete lock, were not run. | Add and remove a `test` environment in a throwaway repository |
 | Provider and Terraform upgrades | Lock file updates through a PR not exercised. | Next provider release |
 | Name-based OIDC subjects, custom `deploy_scope` and roles, audit logs | Covered by unit tests only, not live. | Live test if a client needs them |

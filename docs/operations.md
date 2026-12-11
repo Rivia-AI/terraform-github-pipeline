@@ -90,6 +90,8 @@ Notes:
 - Resources with `lifecycle { prevent_destroy = true }` make the destroy plan fail. That's intended for production data stores.
 - Destroy removes the resources but not the Terraform state file. The state stays, empty, in its container.
 - Merges after a destroy will re-create the environment. If it should stay gone, remove or empty the environment's code by PR.
+- Azure creates some resources itself, outside Terraform, and destroy doesn't remove them. The common one is `NetworkWatcherRG`, created when the first virtual network appears in a region. It's free and harmless.
+- Key Vaults are purged on destroy unless purge protection is on. With purge protection, the vault stays soft-deleted for its retention period and its name can't be reused until then.
 
 ## Add an environment
 

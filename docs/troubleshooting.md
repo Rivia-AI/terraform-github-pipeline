@@ -37,6 +37,18 @@ Other causes:
 
 **Fix:** wait, then re-run the failed jobs.
 
+### `AuthorizationFailed` on `Microsoft.Authorization/roleAssignments/write` (seen in testing)
+
+**Cause:** the Terraform creates role assignments, and the deploy identity has only Contributor, which can't. The other resources in the same apply are created, so this is a **partial apply**.
+
+**Fix:** add a role that can assign roles to that environment's deploy identity, then re-apply the bootstrap:
+
+```hcl
+deploy_role_definition_names = ["Contributor", "Role Based Access Control Administrator"]
+```
+
+Then run **deploy** again. The new plan contains only what is still missing.
+
 If it continues, check the identity's roles:
 
 ```bash
@@ -62,13 +74,15 @@ az role assignment list --assignee <client_id> --all -o table
 
 ### `MissingSubscriptionRegistration` / `The subscription is not registered to use namespace 'Microsoft.X'`
 
-**Cause:** azurerm v5 doesn't register resource providers, and the pipeline's identities can't either. The plan identities are Reader.
+**Cause:** azurerm v5 doesn't register resource providers, and the pipeline's identities can't either. The plan identities are Reader. Plans pass; the apply fails for each affected resource, while resources from registered providers are created (a **partial apply**). Seen in testing on a subscription that had only Key Vault registered.
 
 **Fix:** run this once, as a subscription Owner or Contributor:
 
 ```bash
-az provider register -n Microsoft.X --subscription <id>
+az provider register -n Microsoft.X --subscription <id> --wait
 ```
+
+Then run **deploy** again: the new plan contains only what is still missing. To avoid this, register the providers the workload needs in every environment subscription before the first deploy.
 
 ## Plans and applies
 
