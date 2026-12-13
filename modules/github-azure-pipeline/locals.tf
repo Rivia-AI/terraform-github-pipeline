@@ -1,6 +1,9 @@
 data "azurerm_client_config" "current" {}
 
+# The existing repository, when the module doesn't create it.
 data "github_repository" "this" {
+  count = var.create_repository == null ? 1 : 0
+
   name = var.github_repository
 }
 
@@ -13,7 +16,11 @@ data "github_organization" "owner" {
 }
 
 locals {
-  repo_full_name = data.github_repository.this.full_name
+  creates_repo   = var.create_repository != null
+  repo_full_name = local.creates_repo ? "${coalesce(var.github_owner, "unset")}/${var.github_repository}" : one(data.github_repository.this[*].full_name)
+  repo_name      = local.creates_repo ? github_repository.this[0].name : var.github_repository
+  repo_id        = local.creates_repo ? github_repository.this[0].repo_id : one(data.github_repository.this[*].repo_id)
+  repo_node_id   = local.creates_repo ? github_repository.this[0].node_id : one(data.github_repository.this[*].node_id)
   repo_owner     = split("/", local.repo_full_name)[0]
   owner_id       = coalesce(var.github_owner_id, try(tonumber(data.github_organization.owner[0].id), null), -1)
 
@@ -21,7 +28,7 @@ locals {
   oidc_subject_prefix = coalesce(
     var.oidc_subject_prefix,
     var.oidc_subject_format == "immutable"
-    ? "repo:${local.repo_owner}@${local.owner_id}/${var.github_repository}@${data.github_repository.this.repo_id}"
+    ? "repo:${local.repo_owner}@${local.owner_id}/${var.github_repository}@${local.repo_id}"
     : "repo:${local.repo_full_name}",
   )
   tenant_id = data.azurerm_client_config.current.tenant_id

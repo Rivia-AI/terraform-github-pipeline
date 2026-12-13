@@ -1,7 +1,13 @@
 module "pipeline" {
   source = "../modules/github-azure-pipeline"
 
-  github_repository                = var.github_repository
+  github_repository = var.github_repository
+  github_owner      = var.github_owner
+  create_repository = var.create_repository ? {
+    template_owner      = var.repository_template.owner
+    template_repository = var.repository_template.repository
+    visibility          = var.repository_visibility
+  } : null
   branch                           = var.branch
   oidc_subject_format              = var.oidc_subject_format
   oidc_subject_prefix              = var.oidc_subject_prefix

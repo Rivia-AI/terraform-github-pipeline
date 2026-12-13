@@ -1,3 +1,12 @@
+output "repository" {
+  description = "Full name and URL of the pipeline's repository."
+  value = {
+    full_name = local.repo_full_name
+    url       = "https://github.com/${local.repo_full_name}"
+    created   = local.creates_repo
+  }
+}
+
 output "state_resource_group_name" {
   description = "Resource group holding state storage and identities."
   value       = azurerm_resource_group.state.name

@@ -28,6 +28,13 @@ mock_provider "github" {
       id = "333"
     }
   }
+  mock_resource "github_repository" {
+    override_during = plan
+    defaults = {
+      repo_id = 555
+      node_id = "R_new"
+    }
+  }
   mock_data "github_team" {
     defaults = {
       id                    = "444"
@@ -255,4 +262,107 @@ run "rejects_bad_name_prefix" {
     name_prefix = "Bad_Prefix"
   }
   expect_failures = [var.name_prefix]
+}
+
+# --- Repository created from a template ---
+
+run "creates_repository_from_template" {
+  command = plan
+  variables {
+    github_owner = "acme"
+    create_repository = {
+      template_owner      = "acme-templates"
+      template_repository = "pipeline-template"
+    }
+  }
+
+  assert {
+    condition     = length(data.github_repository.this) == 0
+    error_message = "No lookup of an existing repository when the module creates it."
+  }
+  assert {
+    condition     = github_repository.this[0].visibility == "private"
+    error_message = "Created repositories must be private by default."
+  }
+  assert {
+    condition     = github_repository.this[0].archive_on_destroy == true
+    error_message = "Destroy must archive the repository, never delete it."
+  }
+  assert {
+    condition     = github_repository.this[0].template[0].owner == "acme-templates" && github_repository.this[0].template[0].repository == "pipeline-template"
+    error_message = "The repository must be created from the given template."
+  }
+  assert {
+    condition     = output.oidc_subject_prefix == "repo:acme@111/infra@555"
+    error_message = "The OIDC subject must use the created repository's ID."
+  }
+  assert {
+    condition     = toset(keys(github_team_repository.reviewer)) == toset(["approvers"]) && github_team_repository.reviewer["approvers"].permission == "pull"
+    error_message = "Reviewer teams must get read access to the created repository."
+  }
+  assert {
+    condition     = github_branch_protection.this[0].repository_id == "R_new"
+    error_message = "Branch protection must apply to the created repository."
+  }
+  assert {
+    condition     = github_repository_environment.this["prod"].repository == "infra"
+    error_message = "Environments must be created in the created repository."
+  }
+  assert {
+    condition     = output.repository == { full_name = "acme/infra", url = "https://github.com/acme/infra", created = true }
+    error_message = "Unexpected repository output."
+  }
+}
+
+run "created_repository_needs_no_prior_team_access" {
+  command = plan
+  variables {
+    github_owner = "acme"
+    create_repository = {
+      template_owner      = "acme-templates"
+      template_repository = "pipeline-template"
+    }
+  }
+
+  # The team has no access yet: the module grants it, so the access check must not fail.
+  override_data {
+    target = data.github_team.reviewer["approvers"]
+    values = {
+      id                    = "444"
+      repositories_detailed = []
+    }
+  }
+}
+
+run "existing_repository_grants_no_team_access" {
+  command = plan
+
+  assert {
+    condition     = length(github_repository.this) == 0 && length(github_team_repository.reviewer) == 0
+    error_message = "Nothing may be created or granted on an existing repository."
+  }
+}
+
+run "create_requires_owner" {
+  command = plan
+  variables {
+    create_repository = {
+      template_owner      = "acme-templates"
+      template_repository = "pipeline-template"
+    }
+  }
+  expect_failures = [github_repository.this[0]]
+}
+
+run "rejects_bad_visibility" {
+  command = plan
+  variables {
+    github_owner = "acme"
+    create_repository = {
+      template_owner      = "acme-templates"
+      template_repository = "pipeline-template"
+      visibility          = "secret"
+    }
+  }
+  expect_failures = [var.create_repository]
 }

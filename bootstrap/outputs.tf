@@ -1,3 +1,8 @@
+output "repository" {
+  description = "The pipeline's repository."
+  value       = module.pipeline.repository
+}
+
 output "state_storage_account_name" {
   description = "Storage account holding Terraform state."
   value       = module.pipeline.state_storage_account_name

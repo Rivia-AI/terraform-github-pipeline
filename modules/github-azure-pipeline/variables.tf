@@ -1,6 +1,32 @@
 variable "github_repository" {
-  description = "Name (without owner) of the existing GitHub repository that holds the pipeline. The owner comes from the github provider."
+  description = "Name (without owner) of the GitHub repository that holds the pipeline. The owner comes from the github provider. It must already exist, unless create_repository is set."
   type        = string
+}
+
+variable "github_owner" {
+  description = "Owner of the repository: the same as the github provider's owner. Required with create_repository."
+  type        = string
+  default     = null
+}
+
+variable "create_repository" {
+  description = <<-EOT
+    Create the repository from a template instead of using an existing one. null: the repository must exist.
+    On destroy the repository is archived, not deleted, so the client's code is never lost; delete it by hand if
+    that is really wanted. Reviewer teams get read access to the new repository, which GitHub requires.
+  EOT
+  type = object({
+    template_owner      = string
+    template_repository = string
+    visibility          = optional(string, "private")
+    description         = optional(string, "Azure infrastructure, deployed by the Terraform pipeline")
+  })
+  default = null
+
+  validation {
+    condition     = var.create_repository == null || contains(["private", "internal", "public"], try(var.create_repository.visibility, ""))
+    error_message = "create_repository.visibility must be private, internal or public."
+  }
 }
 
 variable "branch" {

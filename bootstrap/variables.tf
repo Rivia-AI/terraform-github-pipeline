@@ -4,8 +4,32 @@ variable "github_owner" {
 }
 
 variable "github_repository" {
-  description = "Repository name (without owner), already created from the template."
+  description = "Repository name (without owner). Created from repository_template, unless create_repository is false."
   type        = string
+}
+
+variable "create_repository" {
+  description = "Create the repository from repository_template. false: use an existing repository (it must contain the template's files)."
+  type        = bool
+  default     = true
+}
+
+variable "repository_template" {
+  description = "Template the repository is created from."
+  type = object({
+    owner      = string
+    repository = string
+  })
+  default = {
+    owner      = "Rivia-AI"
+    repository = "terraform-pipeline-template"
+  }
+}
+
+variable "repository_visibility" {
+  description = "Visibility of the created repository: private, internal or public. Required reviewers on private repositories need GitHub Team or Enterprise."
+  type        = string
+  default     = "private"
 }
 
 variable "branch" {
