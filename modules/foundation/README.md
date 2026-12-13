@@ -1,71 +1,51 @@
 # foundation
 
-Sets up everything the Terraform GitHub Actions pipeline in this repo needs, for one GitHub repository and any number of environments. Each environment can use its own Azure subscription.
+Run once per client, from [`bootstrap/`](../../bootstrap). It creates what every environment of the client's repository shares:
 
-## What it creates
+- **GitHub:**
+  - the repository, from [terraform-pipeline-template](https://github.com/Rivia-AI/terraform-pipeline-template) (private by default; **archived**, not deleted, on destroy);
+  - vulnerability alerts and team access;
+  - the `deploy-branch` ruleset: PR approvals, required `Validate` and `Checkov`, no deletion or force-push, no bypass.
+- **Azure**, in the state subscription:
+  - `rg-<prefix>-tfstate` and the state storage account (Entra ID only, versioning, soft delete, `CanNotDelete` lock, optional audit logs);
+  - container `tfstate-pipeline` for the tfpipeline states, with Storage Blob Data Contributor for the person running it and `pipeline_admins`.
+- **Files**, for each starting environment, committed with `[skip ci]` before the ruleset exists and never changed afterwards:
+  - `.github/workflows/deploy-<env>.yml`;
+  - `environments/<env>/tfpipeline/`: calls [`environment-pipeline`](../environment-pipeline) pinned to `environment_module.commit`;
+  - `environments/<env>/azure/`: a starter root module.
 
-**Azure** (in the provider's subscription, the "state subscription"):
-- A resource group holding everything below.
-- A storage account for Terraform state:
-  - Entra ID auth only (no shared keys), TLS 1.2, infrastructure encryption;
-  - versioning, and soft delete for blobs and containers;
-  - a `CanNotDelete` lock;
-  - optional blob audit logs to Log Analytics.
-- One state container per environment, plus `tfstate-bootstrap`.
-- Three user-assigned managed identities per environment, each with one GitHub OIDC federated credential:
-
-| Identity | OIDC subject | Roles |
-|---|---|---|
-| `id-<prefix>-<env>-pr` | `repo:<owner>/<repo>:pull_request` | Reader on the env subscription; Storage Blob Data Reader on the env container |
-| `id-<prefix>-<env>-plan` | `repo:<owner>/<repo>:ref:refs/heads/<branch>` | Reader on the env subscription; Storage Blob Data Contributor on the env container |
-| `id-<prefix>-<env>-deploy` | `repo:<owner>/<repo>:environment:<env>` | `deploy_role_definition_names` at `deploy_scope` (default Contributor on the subscription); Storage Blob Data Contributor on the env container |
-
-**GitHub** (on an existing repository):
-- An `AZURE_ENVIRONMENTS` Actions variable: JSON with, per environment, the tenant, subscription, the three client IDs, and the state account and container.
-- An environment per entry, with:
-  - required reviewers;
-  - `prevent_self_review` and an optional wait timer;
-  - deployments allowed only from `branch`.
-- Branch protection on `branch`:
-  - a PR with approvals is required;
-  - the `Validate`, `Checkov` and `Plan (<env>)` checks must pass and the branch must be up to date;
-  - conversations must be resolved;
-  - force-pushes and deletion are blocked;
-  - admins are included.
-
-## Usage
+Each environment's identities, roles, state container, GitHub environment and approvers are created later, when an admin applies its `tfpipeline` folder.
 
 ```hcl
-provider "azurerm" {
-  subscription_id                = "<state subscription>"
-  resource_providers_to_register = ["Microsoft.Storage", "Microsoft.ManagedIdentity"]
-  features {
-    storage {
-      data_plane_available = false
-    }
+module "foundation" {
+  source = "../modules/foundation"
+
+  github_owner      = "contoso"
+  github_repository = "contoso-infra"
+  create_repository = {
+    template_owner      = "Rivia-AI"
+    template_repository = "terraform-pipeline-template"
   }
-}
 
-provider "github" {
-  owner = "client-org" # token: GITHUB_TOKEN
-}
-
-module "pipeline" {
-  source = "../modules/github-azure-pipeline"
-
-  github_repository = "client-infra"
-  name_prefix       = "client"
-  location          = "eastus2"
+  name_prefix = "contoso"
+  location    = "eastus2"
 
   environments = {
-    dev  = { subscription_id = "...", reviewer_users = ["alice", "bob"] }
-    prod = { subscription_id = "...", reviewer_teams = ["platform-approvers"] }
+    dev = { subscription_id = "11111111-1111-1111-1111-111111111111", reviewer_teams = ["platform"] }
   }
+
+  environment_module = { commit = "<git rev-parse v1.0.0>", version = "v1.0.0" }
 }
 ```
 
-See `bootstrap/` for the ready-made root, and the [bootstrap module reference](../../docs/bootstrap-module-reference.md) for every input and output.
+The azurerm provider must point at the state subscription, and the github provider at the owner.
 
-## Requirements
-- **Azure:** the caller needs Owner, or Contributor + User Access Administrator, on the state subscription and on every environment subscription (or `deploy_scope`).
-- **GitHub:** the token needs admin on the repository. Required reviewers and branch protection need a public repo or a paid GitHub plan.
+Every input and output: [Module reference: foundation](../../docs/module-reference.md#foundation). Setup steps: [Client onboarding](../../docs/client-onboarding.md).
+
+## Tests
+
+```bash
+terraform init -backend=false && terraform test
+```
+
+Mock providers, no cloud access.
