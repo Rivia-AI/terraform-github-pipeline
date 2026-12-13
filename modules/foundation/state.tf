@@ -67,7 +67,7 @@ resource "azurerm_role_assignment" "pipeline_admin" {
   scope                = azurerm_storage_container.pipeline.id
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = each.key
-  description          = "Applies environments/<env>/tfpipeline for ${local.repo_full_name}"
+  description          = "Applies the environments tfpipeline folders of ${local.repo_full_name}"
 }
 
 # Audit trail of every read/write/delete of state blobs (optional).
