@@ -31,6 +31,8 @@ Other causes:
 
 **Fix:** apply `bootstrap/` with that environment, then re-run. This error is expected on the very first push of the template, before the bootstrap.
 
+In PR checks, a repository with no `AZURE_ENVIRONMENTS` variable at all isn't an error: `Plan (<env>)` passes with the notice *"Plan skipped: this repository has no AZURE_ENVIRONMENTS variable"*. This keeps PRs in the template's own source repository green. The error above appears in PR checks only when the variable exists but lacks the environment.
+
 ### `AuthorizationFailed` / `does not have authorization to perform action` on the first run
 
 **Cause:** new role assignments can take a few minutes to propagate.

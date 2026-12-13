@@ -93,9 +93,26 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].subscription_id }}
       ARM_CLIENT_ID: ${{ fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment].pr_client_id }}  # Reader + read-only state; trusted for pull requests
     steps:
+      # A repository that was never bootstrapped (no AZURE_ENVIRONMENTS at all, e.g. the template's source repository)
+      # has nothing to plan against: skip with a notice instead of failing. If the variable exists but lacks this
+      # environment, the init step below still fails: that is a real misconfiguration.
+      - name: Check bootstrap
+        id: bootstrap
+        env:
+          AZURE_ENVIRONMENTS: ${{ vars.AZURE_ENVIRONMENTS }}
+        run: |
+          if [ -z "$AZURE_ENVIRONMENTS" ]; then
+            echo "::notice::Plan skipped: this repository has no AZURE_ENVIRONMENTS variable, so it has not been bootstrapped. Apply bootstrap/ to enable plans (see README)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v7
+        if: steps.bootstrap.outputs.configured == 'true'
 
       - uses: ./.github/actions/terraform-init
+        if: steps.bootstrap.outputs.configured == 'true'
         with:
           working-directory: environments/${{ matrix.environment }}
           azure-config: ${{ toJSON(fromJSON(vars.AZURE_ENVIRONMENTS || '{}')[matrix.environment]) }}
@@ -103,6 +120,7 @@ jobs:
 
       - name: terraform plan (speculative)
         id: plan
+        if: steps.bootstrap.outputs.configured == 'true'
         working-directory: environments/${{ matrix.environment }}
         run: |
           set +e
@@ -169,10 +187,12 @@ jobs:
 
       # Scan the plan: sees resolved values (tfvars, module inputs) the static scan cannot.
       - name: Export plan JSON
+        if: steps.bootstrap.outputs.configured == 'true'
         working-directory: environments/${{ matrix.environment }}
         run: terraform show -json tfplan > tfplan.json
 
       - uses: ./.github/actions/checkov
+        if: steps.bootstrap.outputs.configured == 'true'
         with:
           scan-args: >-
             -f environments/${{ matrix.environment }}/tfplan.json
