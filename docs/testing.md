@@ -186,14 +186,21 @@ A test module through the full pipeline, in dev (Development) and prod (Staging)
 | Leftovers | ✅ | No test identities, container, GitHub environment, variable entry or orphaned role assignments |
 | Teardown | ✅ | 36 destroyed; repository deleted; no resource groups or orphaned role assignments in either subscription |
 
+## Accepted risks
+
+Decided 2026-12-13: testing is done by one person, in an organization on GitHub Free. These two can't be tested in that setup, so the first client run is their test. [Client onboarding](client-onboarding.md#5-first-change-end-to-end) includes the checks.
+
+| Risk | Why it's accepted | Checked at the first client run |
+|---|---|---|
+| A second person approving | The refusals were tested: you can't approve your own PR or deployment (cases 15 and 16). A different person's approval going through is standard GitHub behaviour the pipeline doesn't change. | A client reviewer, not the PR's author, approves the PR and the prod deployment |
+| Private repository on GitHub Team or Enterprise | GitHub Free doesn't enforce required reviewers on private repositories, so it can't be tested without changing the organization's plan. The workflows are the same on every plan; what changes is that logs and plan artifacts are private and the reviewer rules apply. | The repository is private; the approval gates hold; an anonymous browser can't open the run logs |
+
 ## Not yet covered
 
 These have not been tested live. Do them, or accept the risk, before relying on the pipeline for a client.
 
 | Gap | Why it matters | How to close it |
 |---|---|---|
-| A second person approving | Only the refusals were tested (self-approval of PRs and deployments). A different reviewer approving a PR and a prod deployment wasn't. | Repeat cases 15 and 16 with a colleague as reviewer |
-| Private repository on GitHub Team or Enterprise | All tests ran in a public repository on GitHub Free. Plan artifacts and logs of a public repository are public. | First run in the client's organization; treat it as case 4 to 7 again |
 | Azure Policy and network restrictions | Round 3 deployed a realistic workload, but into subscriptions without deny policies. A client policy that denies public network access would block the state account and resources like the test workload's. | Check the client's Azure Policy assignments before bootstrapping |
 | Provider and Terraform upgrades | Lock file updates through a PR not exercised. | Next provider release |
 | Name-based OIDC subjects, custom `deploy_scope` and roles, audit logs | Covered by unit tests only, not live. | Live test if a client needs them |
