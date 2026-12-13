@@ -29,9 +29,9 @@ Other causes:
 
 **Cause:** the bootstrap hasn't been applied to this repository, or the environment is missing from its `environments` input.
 
-**Fix:** apply `bootstrap/` with that environment, then re-run. This error is expected on the very first push of the template, before the bootstrap.
+**Fix:** apply `bootstrap/` with that environment, then re-run.
 
-In PR checks, a repository with no `AZURE_ENVIRONMENTS` variable at all isn't an error: `Plan (<env>)` passes with the notice *"Plan skipped: this repository has no AZURE_ENVIRONMENTS variable"*. This keeps PRs in the template's own source repository green. The error above appears in PR checks only when the variable exists but lacks the environment.
+In PR checks, a repository with no `AZURE_ENVIRONMENTS` variable at all isn't an error: `Plan (<env>)` passes with the notice *"Plan skipped: this repository has no AZURE_ENVIRONMENTS variable"*. `deploy` does the same: it ends with *"Nothing deployed: …"* and skips every environment. This keeps the template's own source repository green. The error above appears only when the variable exists but lacks the environment, or in a manual `destroy` run.
 
 ### `AuthorizationFailed` / `does not have authorization to perform action` on the first run
 

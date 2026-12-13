@@ -49,7 +49,7 @@ gh repo create <client-org>/<repo> --private --template <this-template-repo>
 
 Or use **Use this template** on GitHub. Make sure the `main` branch exists.
 
-Pushing the template to `main` starts a `deploy` run straight away. It fails with *"No Azure settings for this environment… Apply bootstrap/"*. That's expected and harmless: nothing has been bootstrapped yet.
+Pushing the template to `main` starts a `deploy` run straight away. It ends with the notice *"Nothing deployed: this repository has no AZURE_ENVIRONMENTS variable"* and skips both environments. That's expected and harmless: nothing has been bootstrapped yet.
 
 ## 3. Bootstrap
 

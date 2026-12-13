@@ -35,9 +35,18 @@ jobs:
           echo "::error::Deployments must run from main (got ${GITHUB_REF})."
           exit 1
 
+      # A repository that was never bootstrapped (no AZURE_ENVIRONMENTS at all, e.g. the template's source repository)
+      # has nothing to deploy to: the environment jobs are skipped. If the variable exists but lacks an environment,
+      # that environment's plan still fails: that is a real misconfiguration.
+      - name: Check bootstrap
+        if: vars.AZURE_ENVIRONMENTS == ''
+        run: |
+          echo "::notice::Nothing deployed: this repository has no AZURE_ENVIRONMENTS variable, so it has not been bootstrapped. Apply bootstrap/ to enable deployments (see README)."
+
   dev:
     name: dev
     needs: guard
+    if: vars.AZURE_ENVIRONMENTS != ''
     uses: ./.github/workflows/_terraform.yml
     with:
       environment: dev
@@ -46,7 +55,7 @@ jobs:
     name: prod
     needs: dev
     # Run even when dev had nothing to apply, but never after a dev failure/cancel/rejection.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && vars.AZURE_ENVIRONMENTS != '' }}
     uses: ./.github/workflows/_terraform.yml
     with:
       environment: prod

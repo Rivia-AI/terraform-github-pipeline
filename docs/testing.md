@@ -59,7 +59,7 @@ This is a live test of the whole pipeline in a throwaway repository, torn down a
 |---|---|---|---|
 | 1 | Bootstrap is idempotent | `terraform plan -var-file=test.tfvars` | No changes |
 | 2 | OIDC subject matches | compare `terraform output oidc_subject_prefix` with `gh api repos/<org>/<repo>/actions/oidc/customization/sub` | Identical |
-| 3 | Pre-bootstrap safety | the deploy run triggered by the initial push to `main` | Fails with "No Azure settings…" and touches nothing |
+| 3 | Pre-bootstrap safety | the deploy run triggered by the initial push to `main` | Ends with the notice "Nothing deployed: … not been bootstrapped"; both environments skipped; touches nothing |
 | 4 | PR checks | PR with a small change, e.g. a tag in dev tfvars | `Validate`, `Checkov`, `Plan (dev)`, `Plan (prod)` pass; plan comments posted; "No Terraform state exists yet" warning before the first deploy |
 | 5 | Merge gate | merge the PR | Allowed only with green checks |
 | 6 | Deploy with approval | watch **deploy** | dev: Plan → Checkov → waits; after approval, applies the saved plan; then prod the same; resources in the **correct subscriptions** |
