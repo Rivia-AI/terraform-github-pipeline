@@ -120,6 +120,9 @@ resource "github_branch_protection" "this" {
   #checkov:skip=CKV_GIT_6:Signed commits are a per-client input (branch_protection.require_signed_commits)
   count = var.branch_protection.enabled ? 1 : 0
 
+  # On the first apply, commit the environment files before main is protected.
+  depends_on = [github_repository_file.managed, github_repository_file.scaffold]
+
   repository_id                   = local.repo_node_id
   pattern                         = var.branch
   enforce_admins                  = var.branch_protection.enforce_admins

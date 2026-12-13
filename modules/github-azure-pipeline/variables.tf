@@ -123,8 +123,12 @@ variable "enable_state_delete_lock" {
 
 variable "environments" {
   description = <<-EOT
-    Deployment environments, keyed by name. Each key must match a folder under environments/ and the
-    environment names used in the workflows (pr-plan.yml matrix, deploy.yml jobs, destroy.yml options).
+    Deployment environments, keyed by name: any names the client uses (dev, qa, uat, staging, prod...).
+    For each one the module creates the Azure identities and state container, the GitHub environment and
+    required check, and in the repository (see generate_environment_files):
+      .github/workflows/deploy-<env>.yml - the environment's own pipeline (managed: kept up to date)
+      environments/<env>/tfpipeline/     - a README describing that pipeline (managed)
+      environments/<env>/azure/          - the environment's Terraform (created once, then the client's)
 
     subscription_id              - Azure subscription this environment deploys into.
     deploy_role_definition_names - Roles for the deploy identity at deploy_scope. Default Contributor.
@@ -133,6 +137,8 @@ variable "environments" {
     reviewer_users / reviewer_teams - GitHub user logins / team slugs who can approve (max 6 in total).
     prevent_self_review          - The person who triggered a run cannot approve it. Default true.
     wait_timer_minutes           - Extra delay before a deployment can proceed. Default 0.
+    deploy_on_module_changes     - Also run this environment's pipeline when modules/ changes. Default false:
+                                   only changes to environments/<env>/azure/ deploy it.
   EOT
   type = map(object({
     subscription_id              = string
@@ -143,6 +149,7 @@ variable "environments" {
     reviewer_teams               = optional(list(string), [])
     prevent_self_review          = optional(bool, true)
     wait_timer_minutes           = optional(number, 0)
+    deploy_on_module_changes     = optional(bool, false)
   }))
 
   validation {
@@ -198,4 +205,20 @@ variable "tags" {
   description = "Tags for all Azure resources created by the module."
   type        = map(string)
   default     = {}
+}
+
+variable "generate_environment_files" {
+  description = <<-EOT
+    Commit each environment's pipeline and folders to the repository (see environments). On the first apply they are
+    committed before branch protection exists. Later changes are refused by branch protection when enforce_admins is
+    true; see the operations runbook.
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "project" {
+  description = "Project name written to each new environment's terraform.tfvars (used in resource names). Default: name_prefix."
+  type        = string
+  default     = null
 }

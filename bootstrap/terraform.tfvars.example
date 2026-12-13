@@ -1,23 +1,47 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-github_owner      = "client-org"
-github_repository = "client-infra"
+
+# The repository is created from the template (Rivia-AI/terraform-pipeline-template) with the pipeline in place.
+github_owner          = "client-org"
+github_repository     = "client-infra"
+repository_visibility = "private"
 
 # Where state storage + pipeline identities live (often a shared/management subscription).
 state_subscription_id = "00000000-0000-0000-0000-000000000000"
 name_prefix           = "client"
 location              = "eastus2"
 
+# One block per environment. Uncomment the ones the client uses; rename them to the client's names
+# (e.g. qa -> test). Each one gets its own pipeline (deploy-<env>), its own folder (environments/<env>/),
+# its own Azure identities and state, and its own approvers. Environments can share a subscription.
 environments = {
   dev = {
-    subscription_id = "11111111-1111-1111-1111-111111111111"
-    reviewer_users  = ["alice", "bob"]
+    subscription_id          = "11111111-1111-1111-1111-111111111111"
+    reviewer_users           = ["alice"]
+    deploy_on_module_changes = true # changes to modules/ deploy dev too
   }
-  prod = {
-    subscription_id = "22222222-2222-2222-2222-222222222222"
-    reviewer_teams  = ["platform-approvers"]
-    # deploy_role_definition_names = ["Contributor", "User Access Administrator"]
-    # deploy_scope                 = "/subscriptions/2222.../resourceGroups/rg-app-prod"
-  }
+
+  # qa = {
+  #   subscription_id = "11111111-1111-1111-1111-111111111111"
+  #   reviewer_teams  = ["testers"]
+  # }
+
+  # uat = {
+  #   subscription_id = "22222222-2222-2222-2222-222222222222"
+  #   reviewer_teams  = ["business-approvers"]
+  # }
+
+  # staging = {
+  #   subscription_id = "22222222-2222-2222-2222-222222222222"
+  #   reviewer_teams  = ["platform-approvers"]
+  # }
+
+  # prod = {
+  #   subscription_id    = "33333333-3333-3333-3333-333333333333"
+  #   reviewer_teams     = ["platform-approvers"]
+  #   wait_timer_minutes = 30
+  #   # deploy_role_definition_names = ["Contributor", "Role Based Access Control Administrator"]
+  #   # deploy_scope                 = "/subscriptions/3333.../resourceGroups/rg-app-prod"
+  # }
 }
 
 # branch_protection = {

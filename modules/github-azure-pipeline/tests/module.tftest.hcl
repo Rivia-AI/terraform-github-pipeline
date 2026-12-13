@@ -366,3 +366,67 @@ run "rejects_bad_visibility" {
   }
   expect_failures = [var.create_repository]
 }
+
+# --- Generated environment files ---
+
+run "generates_environment_files" {
+  command = plan
+  variables {
+    environments = {
+      dev = { subscription_id = "11111111-1111-1111-1111-111111111111", reviewer_users = ["alice"], deploy_on_module_changes = true }
+      uat = { subscription_id = "22222222-2222-2222-2222-222222222222", reviewer_teams = ["approvers"] }
+    }
+  }
+
+  assert {
+    condition = toset(keys(github_repository_file.managed)) == toset([
+      ".github/workflows/deploy-dev.yml", "environments/dev/tfpipeline/README.md",
+      ".github/workflows/deploy-uat.yml", "environments/uat/tfpipeline/README.md",
+    ])
+    error_message = "Each environment needs its own pipeline and tfpipeline README."
+  }
+  assert {
+    condition     = length(github_repository_file.scaffold) == 16 && contains(keys(github_repository_file.scaffold), "environments/uat/azure/main.tf")
+    error_message = "Each environment needs its azure/ folder (8 files)."
+  }
+  assert {
+    condition     = strcontains(github_repository_file.managed[".github/workflows/deploy-dev.yml"].content, "\"modules/**\"")
+    error_message = "deploy_on_module_changes = true must trigger the pipeline on modules/."
+  }
+  assert {
+    condition     = !strcontains(github_repository_file.managed[".github/workflows/deploy-uat.yml"].content, "modules/**")
+    error_message = "By default only the environment's own folder triggers its pipeline."
+  }
+  assert {
+    condition     = strcontains(github_repository_file.managed[".github/workflows/deploy-uat.yml"].content, "group: terraform-uat") && strcontains(github_repository_file.managed[".github/workflows/deploy-uat.yml"].content, "environment: uat")
+    error_message = "The pipeline must target its own environment."
+  }
+  assert {
+    condition     = strcontains(github_repository_file.scaffold["environments/uat/azure/backend.tf"].content, "key              = \"uat.tfstate\"")
+    error_message = "Each environment needs its own state key."
+  }
+  assert {
+    condition     = strcontains(github_repository_file.scaffold["environments/uat/azure/main.tf"].content, "environment = \"uat\"") && strcontains(github_repository_file.scaffold["environments/uat/azure/main.tf"].content, "\"rg-$${local.name_prefix}\"")
+    error_message = "main.tf must name the environment and keep its Terraform expressions."
+  }
+  assert {
+    condition     = strcontains(github_repository_file.managed[".github/workflows/deploy-dev.yml"].commit_message, "[skip ci]")
+    error_message = "Generated commits must not start pipeline runs."
+  }
+  assert {
+    condition     = length(time_sleep.template_copy) == 0
+    error_message = "No wait when the repository already exists."
+  }
+}
+
+run "no_files_when_disabled" {
+  command = plan
+  variables {
+    generate_environment_files = false
+  }
+
+  assert {
+    condition     = length(github_repository_file.managed) == 0 && length(github_repository_file.scaffold) == 0
+    error_message = "generate_environment_files = false must not commit anything."
+  }
+}
