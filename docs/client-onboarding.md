@@ -137,6 +137,10 @@ Run `terraform plan` again in `bootstrap/`. It should report **No changes**.
    - Plan → Checkov plan scan → **Waiting for review**.
    - Read the plan in the run **Summary**, then **Review deployments → Approve**.
 4. **Confirm** the resources appear in the right subscriptions.
+5. **Check the approval gates.** These weren't testable in our own setup ([accepted risks](testing.md#accepted-risks)), so this first run is their test:
+   - The PR was approved by a client reviewer, not its author, and the author couldn't approve it.
+   - The prod deployment was approved by someone other than the person who merged, and that person couldn't approve it.
+   - The repository is private, and the run's logs don't open in a browser that isn't signed in.
 
 Role assignments can take a few minutes to propagate. If the very first run fails with `AuthorizationFailed`, re-run the failed jobs.
 
@@ -145,6 +149,7 @@ Role assignments can take a few minutes to propagate. If the very first run fail
 - [ ] Bootstrap re-plan shows no changes.
 - [ ] `oidc_subject_prefix` matches the API's `sub_claim_prefix`.
 - [ ] A PR → merge → approve → apply cycle has completed for every environment.
+- [ ] The approval gate checks in step 5 passed.
 - [ ] The approvers know how to review and approve ([Operations runbook](operations.md#review-and-approve-a-deployment)).
 - [ ] The bootstrap state is safe: either kept somewhere secure, or migrated to the `tfstate-bootstrap` container (below).
 - [ ] `bootstrap/terraform.tfvars` is kept somewhere the client controls. It's git-ignored, not committed.
