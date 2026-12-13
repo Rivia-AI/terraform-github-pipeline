@@ -10,6 +10,8 @@ state_subscription_id = "00000000-0000-0000-0000-000000000000"
 name_prefix           = "client"
 location              = "eastus2"
 
+# The environments the repository starts with: only read on the first apply. Environments added later are added
+# in the client's repository (see the template's docs/operations.md).
 # One block per environment. Uncomment the ones the client uses; rename them to the client's names
 # (e.g. qa -> test). Each one gets its own pipeline (deploy-<env>), its own folder (environments/<env>/),
 # its own Azure identities and state, and its own approvers. Environments can share a subscription.
