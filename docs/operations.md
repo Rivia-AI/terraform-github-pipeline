@@ -97,7 +97,7 @@ Notes:
 
 Example: add `test` between `dev` and `prod`.
 
-1. **Code:** copy `environments/dev` to `environments/test` and set `local.environment = "test"` in `main.tf`. Adjust `terraform.tfvars`, and delete the copied `.terraform.lock.hcl` and `.terraform/`. Run `terraform init -backend=false` to create a fresh lock file, and commit it.
+1. **Code:** copy `environments/dev` to `environments/test` and set `local.environment = "test"` in `main.tf` and `key = "test.tfstate"` in `backend.tf`. Adjust `terraform.tfvars`, and delete the copied `.terraform.lock.hcl` and `.terraform/`. Run `terraform init -backend=false` to create a fresh lock file, and commit it.
 2. **Workflows:**
    - `pr-plan.yml`: add `test` to `matrix.environment`.
    - `deploy.yml`: add a job between `dev` and `prod`:
@@ -105,7 +105,7 @@ Example: add `test` between `dev` and `prod`.
      test:
        name: test
        needs: dev
-       if: ${{ !failure() && !cancelled() }}
+       if: ${{ !failure() && !cancelled() && vars.AZURE_ENVIRONMENTS != '' }}
        uses: ./.github/workflows/_terraform.yml
        with:
          environment: test
@@ -118,13 +118,14 @@ Example: add `test` between `dev` and `prod`.
 ## Remove an environment
 
 1. Destroy it (above).
-2. Remove it from the workflows, delete its folder, and merge.
+2. Open a PR that removes it from the workflows and deletes its folder. **Don't merge yet:** the environment's `Plan (<env>)` is still a required check, and the PR no longer runs it, so GitHub blocks the merge.
 3. Remove it from `bootstrap/terraform.tfvars` and re-apply. This removes its identities, container (with its state), GitHub environment and required check.
 
    The state storage account's delete lock blocks deleting the container. Do it in three applies:
    1. Set `enable_state_delete_lock = false` and apply.
    2. Remove the environment and apply.
    3. Set `enable_state_delete_lock = true` again and apply.
+4. **Merge** the PR. Keep the time between steps 3 and 4 short: until the PR is merged, a `deploy` run on `main` would still include the removed environment and fail at it with "No Azure settings", skipping the environments after it.
 
 ## Add or change a module
 

@@ -170,6 +170,22 @@ A test module through the full pipeline, in dev (Development) and prod (Staging)
 
 **Known cosmetic issue:** when `Validate` or `Checkov` fails, the skipped plan job appears as `Plan (${{ matrix.environment }})`. GitHub doesn't evaluate names of skipped matrix jobs. It has no effect on gating: the required `Plan (<env>)` checks never report, so the merge stays blocked.
 
+### 2026-12-13, round 4: adding and removing an environment
+
+**Setup:** a new Rivia-AI/tf-pipeline-test, bootstrapped with dev (Development) and prod (Staging), both deployed once. Then a `test` environment (Development) was added and removed by following [Operations](operations.md). Terraform 1.17.3.
+
+| Step | Result | Notes |
+|---|---|---|
+| Add: code and workflows | ❌ → ✅ | **Doc gaps found:** the copied `backend.tf` kept `key = "dev.tfstate"`. Harmless, since each environment has its own container, but misleading; the steps now say to change it. The `deploy.yml` snippet lacked the `vars.AZURE_ENVIRONMENTS != ''` condition the other jobs have; added |
+| Add: bootstrap | ✅ | `15 to add, 2 to change, 0 to destroy`: the variable and the required checks changed; dev and prod untouched |
+| Add: PR and deploy | ✅ | `Plan (test)` required and passed (`1 to add`); after merge, only test applied, after approval; dev and prod skipped with no approval |
+| Remove: destroy | ✅ | `rg-tfpipeline-test` removed |
+| Remove: merge before bootstrap | ❌ → ✅ | **Doc error found:** the documented order (merge, then bootstrap) deadlocks: the PR no longer reports the still-required `Plan (test)`, so the merge is refused without `--admin`. Corrected: re-apply the bootstrap first, then merge |
+| Remove: bootstrap (lock off, remove, lock on) | ✅ | `15 to destroy`, exactly what the add created; re-plan clean |
+| Remove: merge and deploy | ✅ | PR mergeable at once; deploy ran dev and prod with no changes |
+| Leftovers | ✅ | No test identities, container, GitHub environment, variable entry or orphaned role assignments |
+| Teardown | ✅ | 36 destroyed; repository deleted; no resource groups or orphaned role assignments in either subscription |
+
 ## Not yet covered
 
 These have not been tested live. Do them, or accept the risk, before relying on the pipeline for a client.
@@ -179,7 +195,6 @@ These have not been tested live. Do them, or accept the risk, before relying on 
 | A second person approving | Only the refusals were tested (self-approval of PRs and deployments). A different reviewer approving a PR and a prod deployment wasn't. | Repeat cases 15 and 16 with a colleague as reviewer |
 | Private repository on GitHub Team or Enterprise | All tests ran in a public repository on GitHub Free. Plan artifacts and logs of a public repository are public. | First run in the client's organization; treat it as case 4 to 7 again |
 | Azure Policy and network restrictions | Round 3 deployed a realistic workload, but into subscriptions without deny policies. A client policy that denies public network access would block the state account and resources like the test workload's. | Check the client's Azure Policy assignments before bootstrapping |
-| Adding or removing an environment | The documented steps, including turning off the delete lock, were not run. | Add and remove a `test` environment in a throwaway repository |
 | Provider and Terraform upgrades | Lock file updates through a PR not exercised. | Next provider release |
 | Name-based OIDC subjects, custom `deploy_scope` and roles, audit logs | Covered by unit tests only, not live. | Live test if a client needs them |
 | Approval after the 7-day artifact retention | Expected to fail safely at the download step. | Documented; not worth waiting 7 days to test |
