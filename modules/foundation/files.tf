@@ -18,7 +18,8 @@ locals {
 
       # The environment's pipeline setup: calls the environment-pipeline module. Applied by an admin.
       "environments/${env}/tfpipeline/main.tf" = templatefile("${local.scaffold_dir}/tfpipeline/main.tf.tftpl", {
-        module_source                = var.environment_module_source
+        module_source                = "${var.environment_module.repository}//modules/environment-pipeline?ref=${var.environment_module.commit}"
+        module_version               = var.environment_module.version
         environment                  = env
         subscription_id              = cfg.subscription_id
         github_owner                 = var.github_owner

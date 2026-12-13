@@ -1,4 +1,0 @@
-output "resource_group_name" {
-  description = "Name of the main resource group."
-  value       = module.resource_group.name
-}

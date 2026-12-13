@@ -100,8 +100,11 @@ variable "pipeline_admins" {
   default     = []
 }
 
-variable "environment_module_source" {
-  description = "environment-pipeline module source written into each tfpipeline folder. Pin a release tag."
-  type        = string
-  default     = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=v1.0.0"
+variable "environment_module" {
+  description = "The release of terraform-github-pipeline you're running: { commit = \"$(git rev-parse <tag>)\", version = \"<tag>\" }. Each tfpipeline folder calls the environment-pipeline module at that commit."
+  type = object({
+    commit     = string
+    version    = string
+    repository = optional(string, "git::https://github.com/Rivia-AI/terraform-github-pipeline.git")
+  })
 }

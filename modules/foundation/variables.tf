@@ -184,10 +184,24 @@ variable "environments" {
   }
 }
 
-variable "environment_module_source" {
-  description = "Source of the environment-pipeline module, written into each environments/<env>/tfpipeline/main.tf. Pin a release tag."
-  type        = string
-  default     = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=v1.0.0"
+variable "environment_module" {
+  description = <<-EOT
+    The environment-pipeline module each environments/<env>/tfpipeline/main.tf calls, pinned to a commit (a tag can be
+    moved; Checkov's CKV_TF_1 requires a commit hash).
+    commit     - Full commit hash of the release, e.g. git rev-parse v1.0.0 in terraform-github-pipeline.
+    version    - The release's tag, written next to the commit as a comment.
+    repository - Where the module is fetched from.
+  EOT
+  type = object({
+    commit     = string
+    version    = string
+    repository = optional(string, "git::https://github.com/Rivia-AI/terraform-github-pipeline.git")
+  })
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.environment_module.commit))
+    error_message = "environment_module.commit must be a full 40-character commit hash (git rev-parse <tag>)."
+  }
 }
 
 variable "project" {

@@ -2,7 +2,7 @@
 # approvers, its settings variable and its required check. An admin applies this folder (see README.md); the
 # pipeline itself never does, so it never gets rights to create identities or change approvers.
 module "pipeline" {
-  source = "${module_source}"
+  source = "${module_source}" # ${module_version}
 
   environment     = "${environment}"
   subscription_id = "${subscription_id}"

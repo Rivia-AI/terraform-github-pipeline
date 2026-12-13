@@ -44,6 +44,10 @@ variables {
   environments = {
     dev = { subscription_id = "11111111-1111-1111-1111-111111111111", reviewer_users = ["alice"], deploy_on_module_changes = true }
   }
+  environment_module = {
+    commit  = "0123456789abcdef0123456789abcdef01234567"
+    version = "v1.2.3"
+  }
 }
 
 run "creates_repository_from_template" {
@@ -159,7 +163,7 @@ run "first_environment_files" {
     error_message = "Missing environment files."
   }
   assert {
-    condition     = strcontains(github_repository_file.environment["environments/uat/tfpipeline/main.tf"].content, "source = \"git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=v1.0.0\"")
+    condition     = strcontains(github_repository_file.environment["environments/uat/tfpipeline/main.tf"].content, "source = \"git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=0123456789abcdef0123456789abcdef01234567\" # v1.2.3")
     error_message = "tfpipeline must call the pinned environment-pipeline module."
   }
   assert {
@@ -239,4 +243,15 @@ run "rejects_environment_without_reviewers" {
     }
   }
   expect_failures = [var.environments]
+}
+
+run "rejects_module_tag_instead_of_commit" {
+  command = plan
+  variables {
+    environment_module = {
+      commit  = "v1.2.3"
+      version = "v1.2.3"
+    }
+  }
+  expect_failures = [var.environment_module]
 }

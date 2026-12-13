@@ -23,6 +23,6 @@ module "foundation" {
   pipeline_admins                  = var.pipeline_admins
   tags                             = var.tags
 
-  environments              = var.environments
-  environment_module_source = var.environment_module_source
+  environments       = var.environments
+  environment_module = var.environment_module
 }
