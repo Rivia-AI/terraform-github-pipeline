@@ -44,6 +44,6 @@ environments = {
   # }
 }
 
-# branch_protection = {
+# ruleset = {
 #   required_approving_review_count = 1
 # }

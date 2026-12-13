@@ -38,24 +38,6 @@ variable "branch" {
   default     = "main"
 }
 
-variable "oidc_subject_format" {
-  description = "immutable (GitHub default for new repos) or name. See modules/github-azure-pipeline/variables.tf."
-  type        = string
-  default     = "immutable"
-}
-
-variable "oidc_subject_prefix" {
-  description = "Full OIDC subject prefix override (optional)."
-  type        = string
-  default     = null
-}
-
-variable "github_owner_id" {
-  description = "Numeric owner ID; only needed for user-owned repositories with the immutable format."
-  type        = number
-  default     = null
-}
-
 variable "state_subscription_id" {
   description = "Subscription for the state storage account and the pipeline's managed identities."
   type        = string
@@ -90,12 +72,12 @@ variable "enable_state_delete_lock" {
 }
 
 variable "environments" {
-  description = "Deployment environments. See modules/github-azure-pipeline/variables.tf for every option."
+  description = "The environments the repository starts with. See modules/foundation/variables.tf."
   type        = any
 }
 
-variable "branch_protection" {
-  description = "Deploy-branch protection settings. See modules/github-azure-pipeline/variables.tf."
+variable "ruleset" {
+  description = "Rules for the deploy branch. See modules/foundation/variables.tf."
   type        = any
   default     = {}
 }
@@ -104,4 +86,22 @@ variable "tags" {
   description = "Tags for all Azure resources created by the bootstrap."
   type        = map(string)
   default     = {}
+}
+
+variable "team_access" {
+  description = "Teams (slug => permission) to give access to the repository. Reviewer teams need at least pull."
+  type        = map(string)
+  default     = {}
+}
+
+variable "pipeline_admins" {
+  description = "Entra ID object IDs (besides you) that will apply environments/<env>/tfpipeline."
+  type        = list(string)
+  default     = []
+}
+
+variable "environment_module_source" {
+  description = "environment-pipeline module source written into each tfpipeline folder. Pin a release tag."
+  type        = string
+  default     = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=v1.0.0"
 }

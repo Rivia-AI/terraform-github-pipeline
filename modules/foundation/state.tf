@@ -1,3 +1,11 @@
+locals {
+  state_resource_group_name = coalesce(var.state_resource_group_name, "rg-${var.name_prefix}-tfstate")
+  state_storage_account_name = coalesce(
+    var.state_storage_account_name,
+    "st${var.name_prefix}tf${substr(sha1("${data.azurerm_client_config.current.subscription_id}/${local.repo_full_name}"), 0, 8)}",
+  )
+}
+
 resource "azurerm_resource_group" "state" {
   name     = local.state_resource_group_name
   location = var.location
@@ -43,21 +51,23 @@ resource "azurerm_storage_account" "state" {
   tags = local.tags
 }
 
-resource "azurerm_storage_container" "state" {
+# State of each environments/<env>/tfpipeline (key pipeline-<env>.tfstate), and of the foundation itself if it is
+# migrated off local disk. Each environment's own container (tfstate-<env>) is created by its tfpipeline.
+resource "azurerm_storage_container" "pipeline" {
   #checkov:skip=CKV2_AZURE_21:Blob audit logging is configured at account level via state_log_analytics_workspace_id
-  for_each = var.environments
-
-  name                  = "tfstate-${each.key}"
+  name                  = "tfstate-pipeline"
   storage_account_id    = azurerm_storage_account.state.id
   container_access_type = "private"
 }
 
-# For the bootstrap root's own state, if you migrate it off local disk (see bootstrap/README.md).
-resource "azurerm_storage_container" "bootstrap" {
-  #checkov:skip=CKV2_AZURE_21:Blob audit logging is configured at account level via state_log_analytics_workspace_id
-  name                  = "tfstate-bootstrap"
-  storage_account_id    = azurerm_storage_account.state.id
-  container_access_type = "private"
+# The admins who apply environments/<env>/tfpipeline need to read and write that state.
+resource "azurerm_role_assignment" "pipeline_admin" {
+  for_each = toset(concat([data.azurerm_client_config.current.object_id], var.pipeline_admins))
+
+  scope                = azurerm_storage_container.pipeline.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = each.key
+  description          = "Applies environments/<env>/tfpipeline for ${local.repo_full_name}"
 }
 
 # Audit trail of every read/write/delete of state blobs (optional).
@@ -91,8 +101,7 @@ resource "azurerm_management_lock" "state" {
 
   # Destroyed before (created after) everything under the account, so destroy isn't blocked by the lock.
   depends_on = [
-    azurerm_storage_container.state,
-    azurerm_storage_container.bootstrap,
-    azurerm_role_assignment.this,
+    azurerm_storage_container.pipeline,
+    azurerm_role_assignment.pipeline_admin,
   ]
 }

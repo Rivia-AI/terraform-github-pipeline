@@ -1,4 +1,4 @@
-# github-azure-pipeline
+# foundation
 
 Sets up everything the Terraform GitHub Actions pipeline in this repo needs, for one GitHub repository and any number of environments. Each environment can use its own Azure subscription.
 
