@@ -1,0 +1,15 @@
+# Checkov configuration, used by CI (.github/actions/checkov) and locally:
+#   docker run --rm -v "$PWD:/repo:ro" -w /repo bridgecrew/checkov:3.4.14 -d . --config-file .checkov.yaml
+#
+# To accept a finding on a specific resource, add an inline comment inside the resource block, with a reason:
+#   #checkov:skip=CKV_AZURE_33:Queue logging handled by diagnostic settings module
+# Only add repo-wide skips below for checks that don't apply to this repo at all.
+framework:
+  - terraform
+  - terraform_plan
+  - github_actions
+skip-check:
+  # SLSA build-provenance rule: workflow_dispatch inputs are intentional (destroy.yml env + confirmation).
+  - CKV_GHA_7
+quiet: true
+compact: true

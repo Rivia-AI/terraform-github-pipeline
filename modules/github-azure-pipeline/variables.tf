@@ -1,0 +1,175 @@
+variable "github_repository" {
+  description = "Name (without owner) of the existing GitHub repository that holds the pipeline. The owner comes from the github provider."
+  type        = string
+}
+
+variable "branch" {
+  description = "Branch that deploys. Environments only accept deployments from it, and branch protection is applied to it."
+  type        = string
+  default     = "main"
+}
+
+variable "oidc_subject_format" {
+  description = <<-EOT
+    Format of the "sub" claim in GitHub's OIDC tokens for this repository. It must match, or Azure rejects the
+    login (AADSTS700213). Check with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+      immutable - "use_immutable_subject": true (GitHub's default for new repositories):
+                  repo:<owner>@<owner_id>/<repo>@<repo_id>:...
+      name      - older repositories: repo:<owner>/<repo>:...
+    Ignored when oidc_subject_prefix is set.
+  EOT
+  type        = string
+  default     = "immutable"
+
+  validation {
+    condition     = contains(["immutable", "name"], var.oidc_subject_format)
+    error_message = "oidc_subject_format must be \"immutable\" or \"name\"."
+  }
+}
+
+variable "oidc_subject_prefix" {
+  description = "Override the subject prefix entirely (e.g. the sub_claim_prefix returned by the API above, or for custom org templates). The suffixes :pull_request, :ref:refs/heads/<branch> and :environment:<env> are appended."
+  type        = string
+  default     = null
+}
+
+variable "github_owner_id" {
+  description = "Numeric ID of the repository owner, for the immutable subject format. Default: looked up as a GitHub organization (set it for user-owned repositories)."
+  type        = number
+  default     = null
+}
+
+variable "name_prefix" {
+  description = "Short lowercase alphanumeric prefix for Azure resource names (2-10 chars), e.g. a client or project code."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{2,10}$", var.name_prefix))
+    error_message = "name_prefix must be 2-10 lowercase letters or digits."
+  }
+}
+
+variable "location" {
+  description = "Azure region for the state storage and the managed identities."
+  type        = string
+}
+
+variable "state_resource_group_name" {
+  description = "Resource group for state storage and identities. Default: rg-<name_prefix>-tfstate."
+  type        = string
+  default     = null
+}
+
+variable "state_storage_account_name" {
+  description = "Globally unique storage account name for Terraform state. Default: derived from name_prefix, subscription and repository."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.state_storage_account_name == null || can(regex("^[a-z0-9]{3,24}$", coalesce(var.state_storage_account_name, "x")))
+    error_message = "state_storage_account_name must be 3-24 lowercase letters or digits."
+  }
+}
+
+variable "state_storage_replication_type" {
+  description = "Replication for the state storage account. ZRS where the region supports it, otherwise LRS/GRS/GZRS."
+  type        = string
+  default     = "ZRS"
+}
+
+variable "state_soft_delete_retention_days" {
+  description = "Days deleted state blobs and containers are recoverable."
+  type        = number
+  default     = 30
+}
+
+variable "state_log_analytics_workspace_id" {
+  description = "Log Analytics workspace ID for the state account's blob read/write/delete audit logs. null = no diagnostics."
+  type        = string
+  default     = null
+}
+
+variable "enable_state_delete_lock" {
+  description = "Put a CanNotDelete lock on the state storage account. It is removed first on destroy."
+  type        = bool
+  default     = true
+}
+
+variable "environments" {
+  description = <<-EOT
+    Deployment environments, keyed by name. Each key must match a folder under environments/ and the
+    environment names used in the workflows (pr-plan.yml matrix, deploy.yml jobs, destroy.yml options).
+
+    subscription_id              - Azure subscription this environment deploys into.
+    deploy_role_definition_names - Roles for the deploy identity at deploy_scope. Default Contributor.
+    deploy_scope                 - Scope of the deploy roles. Default: the whole subscription.
+    require_approval             - Require a manual approval before apply/destroy. Default true.
+    reviewer_users / reviewer_teams - GitHub user logins / team slugs who can approve (max 6 in total).
+    prevent_self_review          - The person who triggered a run cannot approve it. Default true.
+    wait_timer_minutes           - Extra delay before a deployment can proceed. Default 0.
+  EOT
+  type = map(object({
+    subscription_id              = string
+    deploy_role_definition_names = optional(list(string), ["Contributor"])
+    deploy_scope                 = optional(string)
+    require_approval             = optional(bool, true)
+    reviewer_users               = optional(list(string), [])
+    reviewer_teams               = optional(list(string), [])
+    prevent_self_review          = optional(bool, true)
+    wait_timer_minutes           = optional(number, 0)
+  }))
+
+  validation {
+    condition     = length(var.environments) > 0 && alltrue([for k in keys(var.environments) : can(regex("^[a-z0-9-]{1,20}$", k))])
+    error_message = "Define at least one environment; names must be 1-20 lowercase letters, digits or hyphens."
+  }
+
+  validation {
+    condition = alltrue([
+      for e in values(var.environments) :
+      !e.require_approval || length(e.reviewer_users) + length(e.reviewer_teams) > 0
+    ])
+    error_message = "Every environment with require_approval = true needs at least one reviewer_users or reviewer_teams entry."
+  }
+
+  validation {
+    condition     = alltrue([for e in values(var.environments) : length(e.reviewer_users) + length(e.reviewer_teams) <= 6])
+    error_message = "GitHub allows at most 6 required reviewers (users + teams) per environment."
+  }
+
+  validation {
+    condition     = alltrue([for e in values(var.environments) : can(regex("^[0-9a-fA-F-]{36}$", e.subscription_id))])
+    error_message = "subscription_id must be a subscription GUID."
+  }
+}
+
+variable "branch_protection" {
+  description = <<-EOT
+    Protection for the deploy branch.
+    enabled                         - Manage branch protection. Requires a public repo or a paid GitHub plan.
+    required_approving_review_count - PR approvals needed to merge.
+    enforce_admins                  - Apply the rules to admins too.
+    extra_status_checks             - Required checks in addition to Validate, Checkov and Plan (<env>).
+    require_signed_commits          - Require signed commits on the branch.
+  EOT
+  type = object({
+    enabled                         = optional(bool, true)
+    required_approving_review_count = optional(number, 1)
+    enforce_admins                  = optional(bool, true)
+    extra_status_checks             = optional(list(string), [])
+    require_signed_commits          = optional(bool, false)
+  })
+  default = {}
+}
+
+variable "github_variable_name" {
+  description = "Repository Actions variable that receives the per-environment Azure settings (read by the workflows)."
+  type        = string
+  default     = "AZURE_ENVIRONMENTS"
+}
+
+variable "tags" {
+  description = "Tags for all Azure resources created by the module."
+  type        = map(string)
+  default     = {}
+}

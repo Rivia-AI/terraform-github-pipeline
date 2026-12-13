@@ -1,0 +1,60 @@
+name: terraform-init
+description: Install Terraform and run init in one Terraform root/module directory.
+
+inputs:
+  working-directory:
+    description: Directory to init, e.g. environments/dev.
+    required: true
+  azure-config:
+    description: >-
+      This environment's entry from the AZURE_ENVIRONMENTS repository variable, as JSON
+      (provides the state storage account and container). Leave empty to skip the backend (validation only).
+    required: false
+    default: ""
+  allow-missing-state:
+    description: >-
+      For read-only speculative plans: if the environment has no state yet (before its first deploy), plan against
+      an empty local state instead of failing. The read-only identity cannot create the initial state blob.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v4
+      with:
+        terraform_version: "1.x"
+        terraform_wrapper: false
+
+    - name: terraform init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        AZURE_CONFIG: ${{ inputs.azure-config }}
+        ALLOW_MISSING_STATE: ${{ inputs.allow-missing-state }}
+      run: |
+        if [ -z "$AZURE_CONFIG" ]; then
+          terraform init -backend=false
+          exit 0
+        fi
+        account="$(jq -r '.state_storage_account // empty' <<< "$AZURE_CONFIG")"
+        container="$(jq -r '.state_container // empty' <<< "$AZURE_CONFIG")"
+        if [ -z "$account" ] || [ -z "$container" ] || [ -z "${ARM_CLIENT_ID:-}" ]; then
+          echo "::error::No Azure settings for this environment in the AZURE_ENVIRONMENTS repository variable. Apply bootstrap/ for this repository (see README)."
+          exit 1
+        fi
+        set +e
+        terraform init \
+          -backend-config="storage_account_name=${account}" \
+          -backend-config="container_name=${container}" 2>&1 | tee "${RUNNER_TEMP}/tf-init.log"
+        code=${PIPESTATUS[0]}
+        set -e
+        [ "$code" -eq 0 ] && exit 0
+
+        if [ "$ALLOW_MISSING_STATE" = "true" ] && grep -q "The specified blob does not exist" "${RUNNER_TEMP}/tf-init.log"; then
+          echo "::warning::No Terraform state exists yet for this environment; it is created by the first deploy. This speculative plan uses an empty state (everything shows as to be created)."
+          printf 'terraform {\n  backend "local" {}\n}\n' > zz_no_state_yet_override.tf
+          terraform init -reconfigure
+          exit 0
+        fi
+        exit "$code"
