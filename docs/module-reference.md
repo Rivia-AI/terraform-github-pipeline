@@ -194,7 +194,7 @@ The generated `tfpipeline/main.tf` re-exports `deploy_workflow`, `oidc_subject_p
 
 ## Versioning
 
-Client repositories call `environment-pipeline` at a commit, never at a branch or tag: a tag can be moved, and Checkov's `CKV_TF_1` fails anything but a commit hash (seen in testing). The release tag is kept next to it as a comment:
+Client repositories call `environment-pipeline` at a commit, never at a branch or tag: a tag can be moved, and Checkov's `CKV_TF_1` fails anything but a commit hash. The release tag is kept next to it as a comment:
 
 ```hcl
 source = "git::https://github.com/Rivia-AI/terraform-github-pipeline.git//modules/environment-pipeline?ref=<commit>" # v1.0.0

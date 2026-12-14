@@ -197,7 +197,7 @@ Checkov runs at three points:
 2. a scan of each environment's plan on PRs, inside `Plan (<env>)`;
 3. a scan of each post-merge plan **before** approval is requested.
 
-Findings fail the job. The image is pinned by tag and digest. See [Security: Checkov](security.md#policy-checkov).
+Findings fail the job. The image is pinned by tag and digest.
 
 ## Technology versions
 
@@ -209,3 +209,18 @@ Findings fail the job. The image is pinned by tag and digest. See [Security: Che
 | time provider | `~> 0.13` (foundation only) |
 | Checkov | 3.4.14 (digest-pinned) |
 | GitHub Actions | checkout v7, setup-terraform v4, github-script v9, upload-artifact v7, download-artifact v8 (all Node 24) |
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **Provisioner** | This repository. It doesn't deploy client infrastructure; it sets up the repositories and pipelines that do. |
+| **Template** | `Rivia-AI/terraform-pipeline-template`. Client repositories are created from it. It has no environments of its own. |
+| **Foundation** | The run-once part, applied from `bootstrap/` with `modules/foundation`: the client's repository, the shared state storage, the deploy-branch ruleset and the first environments' files. |
+| **Environment** | A deployment target, with any name the client uses (`dev`, `qa`, `uat`, `staging`, `prod`…). In the client's repository it is a folder `environments/<env>/` with two parts, `tfpipeline/` and `azure/`, plus a pipeline `.github/workflows/deploy-<env>.yml`. In GitHub it is an environment (the approval gate); in Azure, a subscription. |
+| **tfpipeline** | `environments/<env>/tfpipeline/`: a small Terraform root that calls the `environment-pipeline` module. An admin applies it; the pipeline never does. |
+| **Speculative plan** | The plan run on a PR. It's for code review only: it is not saved, not applied and doesn't lock state. |
+| **Saved plan** | The plan made after merge. The approver reviews this exact plan, and the apply job runs it. |
+| **State subscription** | The Azure subscription holding the state storage and every environment's managed identities. It can be one of the environment subscriptions. |
+| **OIDC subject** | The `sub` claim in the token GitHub issues to a job, e.g. `repo:<owner>@<id>/<repo>@<id>:environment:prod`. Azure only trusts a token whose subject matches a federated credential exactly. |
+| **`AZURE_ENV_<ENV>`** | The repository variable each environment's tfpipeline writes (e.g. `AZURE_ENV_DEV`, `AZURE_ENV_PRE_PROD`): the tenant, subscription, identity client IDs and state location the workflows need for that environment. |

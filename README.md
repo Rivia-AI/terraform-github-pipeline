@@ -39,9 +39,6 @@ manual destroy ──► guard (main + typed confirmation) ─► destroy plan �
 | [Architecture](docs/architecture.md) | How it fits together: the two repositories, the modules, workflows, identities, state |
 | [Client onboarding](docs/client-onboarding.md) | Setting it up for a new client, step by step |
 | [Module reference](docs/module-reference.md) | Every input and output of `foundation` and `environment-pipeline` |
-| [Security](docs/security.md) | Trust model, controls, residual risks, Checkov policy |
-| [Testing](docs/testing.md) | Static checks, the end-to-end test procedure, and results |
-| [Design decisions](docs/decisions.md) | Why it's built this way |
 | [Operations runbook](https://github.com/Rivia-AI/terraform-pipeline-template/blob/main/docs/operations.md) *(template)* | Day-to-day use in a client's repository: changes, approvals, environments, upgrades |
 | [Troubleshooting](https://github.com/Rivia-AI/terraform-pipeline-template/blob/main/docs/troubleshooting.md) *(template)* | Errors and fixes |
 

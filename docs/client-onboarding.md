@@ -12,7 +12,7 @@ There are two applies:
 
 | Decision | Where it goes | Notes |
 |---|---|---|
-| GitHub org and repository name | `github_owner`, `github_repository` | The foundation creates the repository. It must not exist yet (or set `create_repository = false`; see [Not yet covered](testing.md#not-yet-covered)). |
+| GitHub org and repository name | `github_owner`, `github_repository` | The foundation creates the repository. It must not exist yet (or set `create_repository = false` to use an existing one). |
 | Visibility | `repository_visibility` | Default `private`. Required reviewers and rulesets on a private repository need GitHub **Team or Enterprise**. |
 | Environments, their names and subscriptions | `environments` | Any names (dev, qa, uat, staging, prod…). `terraform.tfvars.example` lists the usual ones, commented out: uncomment and rename. Environments can share a subscription. More can be added later in the client's repository. |
 | State subscription | `state_subscription_id` | Holds the state storage and every environment's identities. Often a shared "management" or "platform" subscription. |
@@ -174,7 +174,7 @@ Run `terraform plan` again in `bootstrap/` and in each tfpipeline folder. Each s
    - Read the plan in the run **Summary**, then **Review deployments → Approve**.
 4. **Confirm** the resources appear in the right subscription.
 5. **Repeat for the other environments:** change their `azure/` folders, or run their pipelines by hand (**Actions → deploy-<env> → Run workflow**).
-6. **Check the approval gates.** These weren't testable in our own setup ([accepted risks](testing.md#accepted-risks)), so this first run is their test:
+6. **Check the approval gates:**
    - The PR was approved by a client reviewer, not its author, and the author couldn't approve it.
    - The prod deployment was approved by someone other than the person who merged, and that person couldn't approve it.
    - The repository is private, and the run's logs don't open in a browser that isn't signed in.
@@ -236,10 +236,6 @@ Changing `environments` in the foundation's settings after the first apply has n
 ## Troubleshooting the foundation
 
 For pipeline and tfpipeline errors, see [Troubleshooting](https://github.com/Rivia-AI/terraform-pipeline-template/blob/main/docs/troubleshooting.md) in the template.
-
-### `RoleAssignmentCannotContainHtmlTags` (seen in testing)
-
-**Cause:** a role assignment description contained `<…>`. Fixed in the foundation; it appears only with an old version.
 
 ### `Storage account name already taken`
 
