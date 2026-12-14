@@ -1,0 +1,20 @@
+# Run with your own credentials: az login (Owner, or Contributor + User Access Administrator, on the state
+# subscription and on this environment's subscription), and a GitHub token with admin rights on the repository:
+#   export GITHUB_TOKEN="$(gh auth token)"
+provider "azurerm" {
+  subscription_id = "${state_subscription_id}"
+
+  # Only what this folder creates in the state subscription.
+  resource_providers_to_register = ["Microsoft.ManagedIdentity"]
+
+  features {
+    storage {
+      # The state account disables shared keys; nothing here needs storage data-plane calls.
+      data_plane_available = false
+    }
+  }
+}
+
+provider "github" {
+  owner = "${github_owner}"
+}

@@ -1,0 +1,43 @@
+# Pipeline for the "${environment}" environment: plan -> approval -> apply.
+# Generated from environments/${environment}/tfpipeline (output deploy_workflow). The logic lives in _terraform.yml;
+# this file only says when it runs. To change the trigger, change deploy_on_module_changes there and re-generate it.
+name: deploy-${environment}
+
+on:
+  push:
+    branches: [${branch}]
+    paths:
+      - "environments/${environment}/azure/**"
+%{ if deploy_on_module_changes ~}
+      - "modules/**"
+%{ endif ~}
+  workflow_dispatch:
+
+# Shared with destroy.yml: only one run touches this environment at a time, and none is cancelled mid-run.
+# GitHub keeps only ONE pending run per group: a newer run cancels the one already pending.
+concurrency:
+  group: terraform-${environment}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only deploy from ${branch}
+        if: github.ref != 'refs/heads/${branch}'
+        run: |
+          echo "::error::Deployments must run from ${branch} (got $${GITHUB_REF})."
+          exit 1
+
+  deploy:
+    name: ${environment}
+    needs: guard
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: ${environment}
+      config_variable: ${config_variable}

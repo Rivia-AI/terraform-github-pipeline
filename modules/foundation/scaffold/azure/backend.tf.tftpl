@@ -1,0 +1,9 @@
+# Remote state. Storage account and container are supplied at init time:
+#   CI:    from the AZURE_ENV_${upper(replace(environment, "-", "_"))} repository variable (written by ../tfpipeline)
+#   Local: terraform output -raw local_init_command, in ../tfpipeline
+terraform {
+  backend "azurerm" {
+    key              = "${environment}.tfstate"
+    use_azuread_auth = true
+  }
+}

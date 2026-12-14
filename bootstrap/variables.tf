@@ -4,32 +4,38 @@ variable "github_owner" {
 }
 
 variable "github_repository" {
-  description = "Repository name (without owner), already created from the template."
+  description = "Repository name (without owner). Created from repository_template, unless create_repository is false."
   type        = string
+}
+
+variable "create_repository" {
+  description = "Create the repository from repository_template. false: use an existing repository (it must contain the template's files)."
+  type        = bool
+  default     = true
+}
+
+variable "repository_template" {
+  description = "Template the repository is created from."
+  type = object({
+    owner      = string
+    repository = string
+  })
+  default = {
+    owner      = "Rivia-AI"
+    repository = "terraform-pipeline-template"
+  }
+}
+
+variable "repository_visibility" {
+  description = "Visibility of the created repository: private, internal or public. Required reviewers on private repositories need GitHub Team or Enterprise."
+  type        = string
+  default     = "private"
 }
 
 variable "branch" {
   description = "Deploy branch."
   type        = string
   default     = "main"
-}
-
-variable "oidc_subject_format" {
-  description = "immutable (GitHub default for new repos) or name. See modules/github-azure-pipeline/variables.tf."
-  type        = string
-  default     = "immutable"
-}
-
-variable "oidc_subject_prefix" {
-  description = "Full OIDC subject prefix override (optional)."
-  type        = string
-  default     = null
-}
-
-variable "github_owner_id" {
-  description = "Numeric owner ID; only needed for user-owned repositories with the immutable format."
-  type        = number
-  default     = null
 }
 
 variable "state_subscription_id" {
@@ -66,12 +72,12 @@ variable "enable_state_delete_lock" {
 }
 
 variable "environments" {
-  description = "Deployment environments. See modules/github-azure-pipeline/variables.tf for every option."
+  description = "The environments the repository starts with. See modules/foundation/variables.tf."
   type        = any
 }
 
-variable "branch_protection" {
-  description = "Deploy-branch protection settings. See modules/github-azure-pipeline/variables.tf."
+variable "ruleset" {
+  description = "Rules for the deploy branch. See modules/foundation/variables.tf."
   type        = any
   default     = {}
 }
@@ -80,4 +86,25 @@ variable "tags" {
   description = "Tags for all Azure resources created by the bootstrap."
   type        = map(string)
   default     = {}
+}
+
+variable "team_access" {
+  description = "Teams (slug => permission) to give access to the repository. Reviewer teams need at least pull."
+  type        = map(string)
+  default     = {}
+}
+
+variable "pipeline_admins" {
+  description = "Entra ID object IDs (besides you) that will apply environments/<env>/tfpipeline."
+  type        = list(string)
+  default     = []
+}
+
+variable "environment_module" {
+  description = "The release of terraform-github-pipeline you're running: { commit = \"$(git rev-parse <tag>)\", version = \"<tag>\" }. Each tfpipeline folder calls the environment-pipeline module at that commit."
+  type = object({
+    commit     = string
+    version    = string
+    repository = optional(string, "git::https://github.com/Rivia-AI/terraform-github-pipeline.git")
+  })
 }

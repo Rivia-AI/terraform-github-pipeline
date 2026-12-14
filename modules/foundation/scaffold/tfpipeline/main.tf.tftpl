@@ -1,0 +1,46 @@
+# The "${environment}" environment's pipeline: its Azure identities and state container, its GitHub environment and
+# approvers, its settings variable and its required check. An admin applies this folder (see README.md); the
+# pipeline itself never does, so it never gets rights to create identities or change approvers.
+module "pipeline" {
+  source = "${module_source}" # ${module_version}
+
+  environment     = "${environment}"
+  subscription_id = "${subscription_id}"
+
+  github_repository = "${github_repository}"
+  branch            = "${branch}"
+
+  # The foundation's shared state storage.
+  name_prefix                = "${name_prefix}"
+  state_resource_group_name  = "${state_resource_group_name}"
+  state_storage_account_name = "${state_storage_account_name}"
+
+  deploy_role_definition_names = ${deploy_role_definition_names}
+%{ if deploy_scope != null ~}
+  deploy_scope                 = "${deploy_scope}"
+%{ endif ~}
+
+  require_approval    = ${require_approval}
+  reviewer_users      = ${reviewer_users}
+  reviewer_teams      = ${reviewer_teams}
+  prevent_self_review = ${prevent_self_review}
+  wait_timer_minutes  = ${wait_timer_minutes}
+
+  # Also deploy this environment when modules/ changes. After changing it, regenerate the pipeline file (README.md).
+  deploy_on_module_changes = ${deploy_on_module_changes}
+}
+
+output "deploy_workflow" {
+  description = "This environment's pipeline: .github/workflows/deploy-${environment}.yml."
+  value       = module.pipeline.deploy_workflow
+}
+
+output "oidc_subject_prefix" {
+  description = "Compare with: gh api repos/${github_owner}/${github_repository}/actions/oidc/customization/sub"
+  value       = module.pipeline.oidc_subject_prefix
+}
+
+output "local_init_command" {
+  description = "terraform init for ../azure, for local use."
+  value       = module.pipeline.local_init_command
+}
